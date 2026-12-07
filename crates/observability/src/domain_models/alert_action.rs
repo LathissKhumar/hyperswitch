@@ -1,7 +1,10 @@
-use common_types::alert_rules::Severity;
+pub use common_types::alert_rules::{
+    AlertActionConfig, GroupingConfig, LabelKey, MatchOperator, Matcher, NotificationConfig,
+    SilenceConfig,
+};
 use diesel_models::observability::alert_action as storage;
 use storage::AlertActionConfigData;
-pub use storage::{AlertActionStatus, AlertActionType};
+pub use storage::{AlertActionStatus, AlertActionType, AlertActionUpdate};
 use time::PrimitiveDateTime;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -17,98 +20,32 @@ pub struct AlertAction {
     pub last_modified_at: PrimitiveDateTime,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum AlertActionConfig {
-    Notification(NotificationConfig),
-    Silence(SilenceConfig),
-    Grouping(GroupingConfig),
-}
-
-#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct NotificationConfig {
-    pub destination: String,
-    pub severities: Vec<Severity>,
-}
-
-#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SilenceConfig {
-    pub matchers: Vec<Matcher>,
-    #[serde(with = "common_utils::custom_serde::iso8601")]
-    pub starts_at: PrimitiveDateTime,
-    #[serde(with = "common_utils::custom_serde::iso8601")]
-    pub ends_at: PrimitiveDateTime,
-    pub description: String,
-}
-
-#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct GroupingConfig {
-    pub matchers: Vec<Matcher>,
-    pub group_by: Vec<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Matcher {
-    pub key: String,
-    pub op: MatchOperator,
-    pub value: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MatchOperator {
-    Eq,
-    Ne,
-}
-
-impl TryFrom<AlertAction> for storage::AlertActionNew {
-    type Error = serde_json::Error;
-
-    fn try_from(action: AlertAction) -> Result<Self, Self::Error> {
-        let (action_type, config) = match &action.config {
-            AlertActionConfig::Notification(config) => {
-                (AlertActionType::Notification, serde_json::to_value(config)?)
-            }
-            AlertActionConfig::Silence(config) => {
-                (AlertActionType::Silence, serde_json::to_value(config)?)
-            }
-            AlertActionConfig::Grouping(config) => {
-                (AlertActionType::Grouping, serde_json::to_value(config)?)
-            }
+impl From<AlertAction> for storage::AlertActionNew {
+    fn from(action: AlertAction) -> Self {
+        let action_type = match action.config {
+            AlertActionConfig::Notification(_) => AlertActionType::Notification,
+            AlertActionConfig::Silence(_) => AlertActionType::Silence,
+            AlertActionConfig::Grouping(_) => AlertActionType::Grouping,
         };
-        Ok(Self {
+        Self {
             id: action.id,
             rule_id: action.rule_id,
             action_type,
-            config: AlertActionConfigData::V1(config),
+            config: AlertActionConfigData::V1(action.config),
             status: action.status,
             priority: action.priority,
             created_by: action.created_by,
             last_modified_by: action.last_modified_by,
             created_at: action.created_at,
             last_modified_at: action.last_modified_at,
-        })
+        }
     }
 }
 
-impl TryFrom<storage::AlertAction> for AlertAction {
-    type Error = serde_json::Error;
-
-    fn try_from(row: storage::AlertAction) -> Result<Self, Self::Error> {
+impl From<storage::AlertAction> for AlertAction {
+    fn from(row: storage::AlertAction) -> Self {
         let AlertActionConfigData::V1(config) = row.config;
-        let config = match row.action_type {
-            AlertActionType::Notification => {
-                AlertActionConfig::Notification(serde_json::from_value(config)?)
-            }
-            AlertActionType::Silence => AlertActionConfig::Silence(serde_json::from_value(config)?),
-            AlertActionType::Grouping => {
-                AlertActionConfig::Grouping(serde_json::from_value(config)?)
-            }
-        };
-        Ok(Self {
+        Self {
             id: row.id,
             rule_id: row.rule_id,
             config,
@@ -118,6 +55,6 @@ impl TryFrom<storage::AlertAction> for AlertAction {
             last_modified_by: row.last_modified_by,
             created_at: row.created_at,
             last_modified_at: row.last_modified_at,
-        })
+        }
     }
 }
