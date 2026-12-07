@@ -245,7 +245,7 @@ macro_rules! impl_unused_interfaces {
                 Err(report!(DatabaseError::Others))
             }
 
-            async fn find_previous_grouped_occurrence_id(
+            async fn find_previous_alert_occurrence_id_by_rule_id_labels_optional(
                 &self,
                 _rule_id: String,
                 _occurrence_id: String,

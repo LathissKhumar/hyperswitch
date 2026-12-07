@@ -109,7 +109,7 @@ pub async fn notify(
                     let occurrences = build_alert_occurrences(rule, &runs, now);
                     let actions = state
                         .store
-                        .list_alert_actions(rule.id.clone(), None)
+                        .list_alert_actions_by_rule_id(rule.id.clone(), None)
                         .await
                         .unwrap_or_else(|error| {
                             logger::error!(tag = "alert_action_failed", rule_id = %rule.id, error = ?error, "Failed to load alert actions");
@@ -139,7 +139,7 @@ pub async fn notify(
                     }))
                     .await;
                     let fires = record_occurrences(&state, rule, occurrences).await;
-                    alert_action::run_alert_actions(&state, &actions, fires, now).await;
+                    alert_action::apply_alert_actions(&state, &actions, fires, now).await;
                     responses
                 }
             }),
@@ -515,7 +515,7 @@ async fn deliver_notification(state: AppState, notification: &Notification) -> D
     match notifier::notify_chat(
         state,
         &notification.destination,
-        chat_notify_request(notification, None),
+        build_chat_notify_request(notification, None),
     )
     .await
     {
@@ -545,7 +545,10 @@ async fn deliver_notification(state: AppState, notification: &Notification) -> D
     }
 }
 
-fn chat_notify_request(notification: &Notification, reply_to: Option<String>) -> ChatNotifyRequest {
+fn build_chat_notify_request(
+    notification: &Notification,
+    reply_to: Option<String>,
+) -> ChatNotifyRequest {
     ChatNotifyRequest {
         text: Secret::new(notification.message.clone()),
         reply_to,

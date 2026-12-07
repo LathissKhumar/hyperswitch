@@ -55,7 +55,7 @@ pub trait AlertActionInterface {
         action_ids: Vec<String>,
     ) -> StorageResult<Option<domain::AlertActionData>>;
 
-    async fn find_previous_grouped_occurrence_id(
+    async fn find_previous_alert_occurrence_id_by_rule_id_labels_optional(
         &self,
         rule_id: String,
         occurrence_id: String,
@@ -162,13 +162,13 @@ impl AlertActionInterface for Store {
         .map(|data| data.map(domain::AlertActionData::from))
     }
 
-    async fn find_previous_grouped_occurrence_id(
+    async fn find_previous_alert_occurrence_id_by_rule_id_labels_optional(
         &self,
         rule_id: String,
         occurrence_id: String,
         group: Vec<(String, String)>,
     ) -> StorageResult<Option<String>> {
-        alert_label::AlertLabel::find_previous_occurrence_id_in_group(
+        alert_label::AlertLabel::find_optional_previous_occurrence_id_by_rule_id_labels(
             &self.connection().await?,
             rule_id,
             occurrence_id,

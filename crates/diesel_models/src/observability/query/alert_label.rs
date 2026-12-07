@@ -12,7 +12,7 @@ use crate::{
 };
 
 impl AlertLabel {
-    pub async fn find_previous_occurrence_id_in_group(
+    pub async fn find_optional_previous_occurrence_id_by_rule_id_labels(
         conn: &DatabaseConnectionWithContext<'_>,
         rule_id: String,
         occurrence_id: String,

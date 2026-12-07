@@ -2,15 +2,15 @@ use std::collections::{BTreeMap, HashSet};
 
 use time::PrimitiveDateTime;
 
-use super::{chat_notify_request, format_error_report};
+use super::{build_chat_notify_request, format_error_report};
 use crate::{
     core::notifier,
     domain::notifier::Outcome,
     domain_models::{
         alert_action::{
-            AlertAction, AlertActionConfig, AlertActionData, AlertActionMetadata,
-            AlertActionOutcome, AlertActionStatus, GroupingConfig, MatchOperator, Matcher,
-            NotificationConfig, SilenceConfig,
+            AlertAction, AlertActionConfig, AlertActionData, AlertActionDataStatus,
+            AlertActionMetadata, AlertActionMetadataV1, AlertActionStatus, GroupingConfig,
+            MatchOperator, Matcher, NotificationConfig, SilenceConfig,
         },
         alert_occurrence::AlertOccurrence,
         evaluator::Notification,
@@ -29,7 +29,7 @@ struct ActionContext {
     previous_occurrence_id: Option<String>,
 }
 
-pub(super) async fn run_alert_actions(
+pub(super) async fn apply_alert_actions(
     state: &AppState,
     actions: &[AlertAction],
     mut fires: Vec<(AlertOccurrence, Notification)>,
@@ -61,29 +61,30 @@ pub(super) async fn run_alert_actions(
         };
         for action in &chain {
             flow = match &action.config {
-                AlertActionConfig::Silence(config) => silence(flow, action, config, now),
-                AlertActionConfig::Grouping(config) => grouping(state, flow, config).await,
+                AlertActionConfig::Silence(config) => apply_silence(flow, action, config, now),
+                AlertActionConfig::Grouping(config) => apply_grouping(state, flow, config).await,
                 AlertActionConfig::Notification(config) => {
-                    notify(state, flow, actions, action, config, notification, now).await
+                    apply_notification(state, flow, actions, action, config, notification, now)
+                        .await
                 }
             };
         }
     }
 }
 
-fn matches(matchers: &[Matcher], labels: &BTreeMap<String, String>) -> bool {
+fn labels_match(matchers: &[Matcher], labels: &BTreeMap<String, String>) -> bool {
     matchers.iter().all(|matcher| {
         (labels.get(&matcher.key) == Some(&matcher.value)) == (matcher.op == MatchOperator::Eq)
     })
 }
 
-fn silence<'a>(
+fn apply_silence<'a>(
     mut flow: ActionFlow<'a>,
     action: &AlertAction,
     config: &SilenceConfig,
     now: PrimitiveDateTime,
 ) -> ActionFlow<'a> {
-    if matches(&config.matchers, &flow.occurrence.labels)
+    if labels_match(&config.matchers, &flow.occurrence.labels)
         && config.starts_at <= now
         && now < config.ends_at
     {
@@ -92,12 +93,12 @@ fn silence<'a>(
     flow
 }
 
-async fn grouping<'a>(
+async fn apply_grouping<'a>(
     state: &AppState,
     mut flow: ActionFlow<'a>,
     config: &GroupingConfig,
 ) -> ActionFlow<'a> {
-    if !matches(&config.matchers, &flow.occurrence.labels) {
+    if !labels_match(&config.matchers, &flow.occurrence.labels) {
         return flow;
     }
     let Some(group) = config
@@ -116,7 +117,7 @@ async fn grouping<'a>(
     };
     match state
         .store
-        .find_previous_grouped_occurrence_id(
+        .find_previous_alert_occurrence_id_by_rule_id_labels_optional(
             flow.occurrence.rule_id.clone(),
             flow.occurrence.id.clone(),
             group,
@@ -131,7 +132,7 @@ async fn grouping<'a>(
     flow
 }
 
-async fn notify<'a>(
+async fn apply_notification<'a>(
     state: &AppState,
     flow: ActionFlow<'a>,
     actions: &[AlertAction],
@@ -151,10 +152,16 @@ async fn notify<'a>(
                 .collect();
             match state
                 .store
-                .find_alert_action_data(previous.clone(), action_ids)
+                .find_alert_action_data_by_occurrence_id_action_ids_optional(
+                    previous.clone(),
+                    action_ids,
+                )
                 .await
             {
-                Ok(data) => data.and_then(|data| data.metadata.thread_id),
+                Ok(data) => data.and_then(|data| {
+                    let AlertActionMetadata::V1(metadata) = data.metadata;
+                    metadata.thread_id
+                }),
                 Err(error) => {
                     logger::error!(tag = "alert_action_failed", occurrence_id = %flow.occurrence.id, action_id = %action.id, error = ?error, "Failed to find the previous fire's thread");
                     None
@@ -165,39 +172,39 @@ async fn notify<'a>(
     };
     let severity = flow.occurrence.labels.get("severity");
     let metadata = match &flow.context.silenced_by {
-        Some(silence_id) => AlertActionMetadata {
-            status: AlertActionOutcome::Muted,
+        Some(silence_id) => AlertActionMetadata::V1(AlertActionMetadataV1 {
+            status: AlertActionDataStatus::Muted,
             thread_id,
             message_id: None,
             decided_by: Some(silence_id.clone()),
             error: None,
-        },
+        }),
         None if !config
             .severities
             .iter()
             .any(|allowed| severity == Some(&allowed.to_string())) =>
         {
-            AlertActionMetadata {
-                status: AlertActionOutcome::Skipped,
+            AlertActionMetadata::V1(AlertActionMetadataV1 {
+                status: AlertActionDataStatus::Skipped,
                 thread_id,
                 message_id: None,
                 decided_by: None,
                 error: None,
-            }
+            })
         }
         None => {
             let (status, message_id, error) = match notifier::notify_chat(
                 state.clone(),
                 &config.destination,
-                chat_notify_request(notification, thread_id.clone()),
+                build_chat_notify_request(notification, thread_id.clone()),
             )
             .await
             {
                 Ok(Outcome::Delivered(receipt)) => {
-                    (AlertActionOutcome::Sent, receipt.message_id, None)
+                    (AlertActionDataStatus::Sent, receipt.message_id, None)
                 }
                 Ok(Outcome::Refused(refusal)) => (
-                    AlertActionOutcome::Failed,
+                    AlertActionDataStatus::Failed,
                     None,
                     Some(format!(
                         "chat destination refused notification: {}",
@@ -205,18 +212,18 @@ async fn notify<'a>(
                     )),
                 ),
                 Err(error) => (
-                    AlertActionOutcome::Failed,
+                    AlertActionDataStatus::Failed,
                     None,
                     Some(format_error_report(&error)),
                 ),
             };
-            AlertActionMetadata {
+            AlertActionMetadata::V1(AlertActionMetadataV1 {
                 status,
                 thread_id: thread_id.or_else(|| message_id.clone()),
                 message_id,
                 decided_by: None,
                 error,
-            }
+            })
         }
     };
     if let Err(error) = state
@@ -253,32 +260,32 @@ mod tests {
     #[test]
     fn matchers_compare_labels_by_operator() {
         let labels = BTreeMap::from([("cluster".to_owned(), "c1".to_owned())]);
-        assert!(matches(
+        assert!(labels_match(
             &[matcher("cluster", MatchOperator::Eq, "c1")],
             &labels
         ));
-        assert!(!matches(
+        assert!(!labels_match(
             &[matcher("cluster", MatchOperator::Eq, "c2")],
             &labels
         ));
-        assert!(matches(
+        assert!(labels_match(
             &[matcher("cluster", MatchOperator::Ne, "c2")],
             &labels
         ));
-        assert!(!matches(
+        assert!(!labels_match(
             &[matcher("cluster", MatchOperator::Ne, "c1")],
             &labels
         ));
-        assert!(matches(
+        assert!(labels_match(
             &[matcher("topic", MatchOperator::Ne, "t1")],
             &labels
         ));
-        assert!(!matches(
+        assert!(!labels_match(
             &[matcher("topic", MatchOperator::Eq, "t1")],
             &labels
         ));
-        assert!(matches(&[], &labels));
-        assert!(!matches(
+        assert!(labels_match(&[], &labels));
+        assert!(!labels_match(
             &[
                 matcher("cluster", MatchOperator::Eq, "c1"),
                 matcher("cluster", MatchOperator::Ne, "c1")
@@ -328,7 +335,9 @@ mod tests {
                     previous_occurrence_id: None,
                 },
             };
-            silence(flow, &action, &config, now).context.silenced_by
+            apply_silence(flow, &action, &config, now)
+                .context
+                .silenced_by
         };
         assert_eq!(silenced_at(datetime!(2026-12-07 09:59:59.999999)), None);
         assert_eq!(
