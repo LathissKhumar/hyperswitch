@@ -15,28 +15,28 @@ pub trait AlertActionInterface {
         action: domain::AlertAction,
     ) -> StorageResult<domain::AlertAction>;
 
-    async fn find_alert_action(&self, id: String) -> StorageResult<domain::AlertAction>;
+    async fn find_alert_action_by_id(&self, id: String) -> StorageResult<domain::AlertAction>;
 
-    async fn list_alert_actions(
+    async fn list_alert_actions_by_rule_id(
         &self,
         rule_id: String,
         status: Option<domain::AlertActionStatus>,
     ) -> StorageResult<Vec<domain::AlertAction>>;
 
-    async fn end_alert_action(
+    async fn end_alert_action_by_id(
         &self,
         id: String,
         last_modified_by: String,
         last_modified_at: PrimitiveDateTime,
     ) -> StorageResult<domain::AlertAction>;
 
-    async fn replace_alert_action(
+    async fn insert_alert_action_and_end_by_id(
         &self,
         id: String,
         replacement: domain::AlertAction,
     ) -> StorageResult<domain::AlertAction>;
 
-    async fn reorder_alert_actions(
+    async fn update_alert_action_priorities_by_rule_id(
         &self,
         rule_id: String,
         action_ids: Vec<String>,
@@ -49,7 +49,7 @@ pub trait AlertActionInterface {
         data: domain::AlertActionData,
     ) -> StorageResult<domain::AlertActionData>;
 
-    async fn find_alert_action_data(
+    async fn find_alert_action_data_by_occurrence_id_action_ids_optional(
         &self,
         occurrence_id: String,
         action_ids: Vec<String>,
@@ -76,13 +76,13 @@ impl AlertActionInterface for Store {
             .and_then(to_domain)
     }
 
-    async fn find_alert_action(&self, id: String) -> StorageResult<domain::AlertAction> {
+    async fn find_alert_action_by_id(&self, id: String) -> StorageResult<domain::AlertAction> {
         storage::AlertAction::find_by_id(&self.connection().await?, id)
             .await
             .and_then(to_domain)
     }
 
-    async fn list_alert_actions(
+    async fn list_alert_actions_by_rule_id(
         &self,
         rule_id: String,
         status: Option<domain::AlertActionStatus>,
@@ -92,13 +92,13 @@ impl AlertActionInterface for Store {
             .and_then(|actions| actions.into_iter().map(to_domain).collect())
     }
 
-    async fn end_alert_action(
+    async fn end_alert_action_by_id(
         &self,
         id: String,
         last_modified_by: String,
         last_modified_at: PrimitiveDateTime,
     ) -> StorageResult<domain::AlertAction> {
-        storage::AlertAction::end(
+        storage::AlertAction::end_by_id(
             &self.connection().await?,
             id,
             last_modified_by,
@@ -108,26 +108,26 @@ impl AlertActionInterface for Store {
         .and_then(to_domain)
     }
 
-    async fn replace_alert_action(
+    async fn insert_alert_action_and_end_by_id(
         &self,
         id: String,
         replacement: domain::AlertAction,
     ) -> StorageResult<domain::AlertAction> {
         storage::AlertActionNew::try_from(replacement)
             .change_context(DatabaseError::Others)?
-            .replace(id, &self.connection().await?)
+            .insert_and_end_by_id(&self.connection().await?, id)
             .await
             .and_then(to_domain)
     }
 
-    async fn reorder_alert_actions(
+    async fn update_alert_action_priorities_by_rule_id(
         &self,
         rule_id: String,
         action_ids: Vec<String>,
         last_modified_by: String,
         last_modified_at: PrimitiveDateTime,
     ) -> StorageResult<Vec<domain::AlertAction>> {
-        storage::AlertAction::reorder(
+        storage::AlertAction::update_priorities_by_rule_id(
             &self.connection().await?,
             rule_id,
             action_ids,
@@ -148,12 +148,12 @@ impl AlertActionInterface for Store {
             .map(domain::AlertActionData::from)
     }
 
-    async fn find_alert_action_data(
+    async fn find_alert_action_data_by_occurrence_id_action_ids_optional(
         &self,
         occurrence_id: String,
         action_ids: Vec<String>,
     ) -> StorageResult<Option<domain::AlertActionData>> {
-        data_storage::AlertActionData::find_by_occurrence_and_action_ids(
+        data_storage::AlertActionData::find_optional_by_occurrence_id_action_ids(
             &self.connection().await?,
             occurrence_id,
             action_ids,

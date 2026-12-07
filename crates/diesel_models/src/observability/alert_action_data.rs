@@ -35,8 +35,14 @@ pub struct AlertActionData {
     diesel::FromSqlRow,
 )]
 #[diesel(sql_type = diesel::sql_types::Jsonb)]
-pub struct AlertActionMetadata {
-    pub status: AlertActionOutcome,
+#[serde(tag = "version", rename_all = "snake_case")]
+pub enum AlertActionMetadata {
+    V1(AlertActionMetadataV1),
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct AlertActionMetadataV1 {
+    pub status: AlertActionDataStatus,
     pub thread_id: Option<String>,
     pub message_id: Option<String>,
     pub decided_by: Option<String>,
@@ -47,7 +53,7 @@ common_utils::impl_to_sql_from_sql_json!(AlertActionMetadata);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum AlertActionOutcome {
+pub enum AlertActionDataStatus {
     Sent,
     Muted,
     Skipped,

@@ -132,7 +132,7 @@ impl Alerts {
             )
             .service(
                 web::resource("/rules/{rule_id}/actions/order")
-                    .route(web::put().to(alert_action::alert_action_reorder)),
+                    .route(web::put().to(alert_action::alert_action_order_update)),
             )
             .service(
                 web::resource("/actions/{id}")
