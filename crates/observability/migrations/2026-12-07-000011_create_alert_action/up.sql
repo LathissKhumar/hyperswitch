@@ -1,7 +1,7 @@
 CREATE TABLE alert_action (
     id               VARCHAR(64) PRIMARY KEY,
     rule_id          VARCHAR(64) NOT NULL,
-    type             VARCHAR(32) NOT NULL,
+    action_type      VARCHAR(32) NOT NULL,
     config           JSONB       NOT NULL,
     status           VARCHAR(32) NOT NULL,
     priority         INT         NOT NULL,

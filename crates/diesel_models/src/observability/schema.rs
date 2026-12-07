@@ -6,9 +6,8 @@ diesel::table! {
         id -> Varchar,
         #[max_length = 64]
         rule_id -> Varchar,
-        #[sql_name = "type"]
         #[max_length = 32]
-        type_ -> Varchar,
+        action_type -> Varchar,
         config -> Jsonb,
         #[max_length = 32]
         status -> Varchar,

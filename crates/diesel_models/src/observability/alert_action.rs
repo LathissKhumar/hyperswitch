@@ -9,7 +9,6 @@ use crate::observability::schema::alert_action;
 pub struct AlertActionNew {
     pub id: String,
     pub rule_id: String,
-    #[diesel(column_name = type_)]
     pub action_type: AlertActionType,
     pub config: AlertActionConfigData,
     pub status: AlertActionStatus,
@@ -27,7 +26,6 @@ pub struct AlertActionNew {
 pub struct AlertAction {
     pub id: String,
     pub rule_id: String,
-    #[diesel(column_name = type_)]
     pub action_type: AlertActionType,
     pub config: AlertActionConfigData,
     pub status: AlertActionStatus,
