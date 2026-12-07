@@ -124,7 +124,7 @@ jobs:
         run: .github/scripts/sccache-mask-s3-env.sh
 
       - name: Install sccache
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.11
         with:
           tool: sccache
           checksum: true
@@ -228,7 +228,7 @@ jobs:
         run: .github/scripts/sccache-mask-s3-env.sh
 
       - name: Install sccache
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.11
         with:
           tool: sccache
           checksum: true
@@ -251,7 +251,7 @@ jobs:
         run: .github/scripts/sccache-restore-s3.sh test "${CACHE_SCOPE}"
 
       - name: Install just
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.11
         with:
           tool: just
           checksum: true
@@ -320,7 +320,7 @@ jobs:
           persist-credentials: false
 
       - name: Spell check specific directories
-        uses: crate-ci/typos@v1.48.0
+        uses: crate-ci/typos@v1.52.2
         with:
           files: |
             api-reference/
@@ -373,7 +373,7 @@ jobs:
         run: .github/scripts/sccache-mask-s3-env.sh
 
       - name: Install sccache
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.11
         with:
           tool: sccache
           checksum: true
@@ -396,7 +396,7 @@ jobs:
         run: .github/scripts/sccache-restore-s3.sh check-v2 "${CACHE_SCOPE}"
 
       - name: Install just
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.11
         with:
           tool: just
           checksum: true
