@@ -1,6 +1,5 @@
 pub use common_types::alert_rules::{
-    AlertActionConfig, GroupingConfig, LabelKey, MatchOperator, Matcher, NotificationConfig,
-    SilenceConfig,
+    AlertActionConfig, GroupingConfig, MatchOperator, Matcher, NotificationConfig, SilenceConfig,
 };
 pub use data_storage::{AlertActionDataStatus, AlertActionMetadata, AlertActionMetadataV1};
 use diesel_models::observability::{alert_action as storage, alert_action_data as data_storage};
