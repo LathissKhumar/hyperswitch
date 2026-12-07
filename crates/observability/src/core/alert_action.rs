@@ -7,8 +7,9 @@ use error_stack::{report, Report, ResultExt};
 use time::Duration;
 
 use crate::{
-    core::alert_evaluation::{is_label_key_char, MAX_LABEL_KEY_CHARS},
-    domain_models::alert_action::{AlertAction, AlertActionConfig, AlertActionStatus, Matcher},
+    domain_models::alert_action::{
+        AlertAction, AlertActionConfig, AlertActionStatus, AlertActionUpdate, Matcher,
+    },
     errors::{ObservabilityApiResult, ObservabilityError},
     state::AppState,
 };
@@ -23,7 +24,8 @@ pub async fn create_alert_action(
 ) -> ObservabilityApiResult<api::AlertActionResponse> {
     let actor = validate_actor(actor)?;
     validate_rule_id(&state, &rule_id)?;
-    let config = parse_config(&state, request.action_type, request.config)?;
+    let config = AlertActionConfig::from(request.config);
+    validate_config(&state, &config)?;
     let priority = match request.priority {
         Some(priority) => {
             when(priority < 1, || {
@@ -55,7 +57,7 @@ pub async fn create_alert_action(
         .await
         .change_context(ObservabilityError::InternalServerError)
         .attach_printable("Failed to insert alert action")?;
-    build_alert_action_response(action)
+    Ok(build_alert_action_response(action))
 }
 
 pub async fn list_alert_actions(
@@ -73,14 +75,16 @@ pub async fn list_alert_actions(
         .await
         .change_context(ObservabilityError::InternalServerError)
         .attach_printable("Failed to list alert actions")?;
-    build_alert_action_list_response(actions)
+    Ok(build_alert_action_list_response(actions))
 }
 
 pub async fn retrieve_alert_action(
     state: AppState,
     id: String,
 ) -> ObservabilityApiResult<api::AlertActionResponse> {
-    build_alert_action_response(find_alert_action_by_id(&state, id).await?)
+    Ok(build_alert_action_response(
+        find_alert_action_by_id(&state, id).await?,
+    ))
 }
 
 pub async fn update_alert_action(
@@ -89,12 +93,12 @@ pub async fn update_alert_action(
 ) -> ObservabilityApiResult<api::AlertActionResponse> {
     let actor = validate_actor(actor)?;
     let current = find_active_alert_action_by_id(&state, id).await?;
-    let config = parse_config(&state, request.action_type, request.config)?;
+    let config = AlertActionConfig::from(request.config);
+    validate_config(&state, &config)?;
     let now = date_time::now();
     let action = state
         .store
-        .insert_alert_action_and_end_by_id(
-            current.id,
+        .insert_alert_action_with_update_by_id_status(
             AlertAction {
                 id: generate_time_ordered_id("act"),
                 rule_id: current.rule_id,
@@ -102,14 +106,21 @@ pub async fn update_alert_action(
                 status: AlertActionStatus::Active,
                 priority: current.priority,
                 created_by: actor.clone(),
-                last_modified_by: actor,
+                last_modified_by: actor.clone(),
                 created_at: now,
+                last_modified_at: now,
+            },
+            current.id,
+            AlertActionStatus::Active,
+            AlertActionUpdate::StatusUpdate {
+                status: AlertActionStatus::Ended,
+                last_modified_by: actor,
                 last_modified_at: now,
             },
         )
         .await
         .map_err(not_active_or_internal)?;
-    build_alert_action_response(action)
+    Ok(build_alert_action_response(action))
 }
 
 pub async fn end_alert_action(
@@ -120,10 +131,18 @@ pub async fn end_alert_action(
     let current = find_active_alert_action_by_id(&state, id).await?;
     let action = state
         .store
-        .end_alert_action_by_id(current.id, actor, date_time::now())
+        .update_alert_action_by_id_status(
+            current.id,
+            AlertActionStatus::Active,
+            AlertActionUpdate::StatusUpdate {
+                status: AlertActionStatus::Ended,
+                last_modified_by: actor,
+                last_modified_at: date_time::now(),
+            },
+        )
         .await
         .map_err(not_active_or_internal)?;
-    build_alert_action_response(action)
+    Ok(build_alert_action_response(action))
 }
 
 pub async fn update_alert_action_order(
@@ -147,18 +166,26 @@ pub async fn update_alert_action_order(
             }))
         },
     )?;
+    let now = date_time::now();
+    let updates = (1..)
+        .zip(request.action_ids)
+        .map(|(priority, id)| {
+            (
+                id,
+                AlertActionUpdate::PriorityUpdate {
+                    priority,
+                    last_modified_by: actor.clone(),
+                    last_modified_at: now,
+                },
+            )
+        })
+        .collect();
     let actions = state
         .store
-        .update_alert_action_priorities_by_rule_id(
-            rule_id,
-            request.action_ids,
-            actor,
-            date_time::now(),
-        )
+        .update_alert_actions_by_rule_id_status_ids(rule_id, AlertActionStatus::Active, updates)
         .await
-        .change_context(ObservabilityError::InternalServerError)
-        .attach_printable("Failed to reorder alert actions")?;
-    build_alert_action_list_response(actions)
+        .map_err(not_active_or_internal)?;
+    Ok(build_alert_action_list_response(actions))
 }
 
 async fn find_alert_action_by_id(
@@ -243,26 +270,8 @@ fn validate_rule_id(state: &AppState, rule_id: &str) -> ObservabilityApiResult<(
     )
 }
 
-fn parse_config(
-    state: &AppState,
-    action_type: api::AlertActionType,
-    config: serde_json::Value,
-) -> ObservabilityApiResult<AlertActionConfig> {
-    let config = match action_type {
-        api::AlertActionType::Notification => {
-            serde_json::from_value(config).map(AlertActionConfig::Notification)
-        }
-        api::AlertActionType::Silence => {
-            serde_json::from_value(config).map(AlertActionConfig::Silence)
-        }
-        api::AlertActionType::Grouping => {
-            serde_json::from_value(config).map(AlertActionConfig::Grouping)
-        }
-    }
-    .change_context(ObservabilityError::InvalidDataValue {
-        field_name: "config",
-    })?;
-    match &config {
+fn validate_config(state: &AppState, config: &AlertActionConfig) -> ObservabilityApiResult<()> {
+    match config {
         AlertActionConfig::Notification(notification) => {
             when(
                 !state
@@ -316,25 +325,21 @@ fn parse_config(
         }
         AlertActionConfig::Grouping(grouping) => {
             validate_matchers(&grouping.matchers)?;
-            when(
-                grouping.group_by.is_empty()
-                    || !grouping.group_by.iter().all(|key| is_label_key(key)),
-                || {
-                    Err(report!(ObservabilityError::InvalidDataValue {
-                        field_name: "config.group_by"
-                    }))
-                },
-            )?;
+            when(grouping.group_by.is_empty(), || {
+                Err(report!(ObservabilityError::InvalidDataValue {
+                    field_name: "config.group_by"
+                }))
+            })?;
         }
     }
-    Ok(config)
+    Ok(())
 }
 
 fn validate_matchers(matchers: &[Matcher]) -> ObservabilityApiResult<()> {
     when(
         matchers
             .iter()
-            .any(|matcher| !is_label_key(&matcher.key) || matcher.value.trim().is_empty()),
+            .any(|matcher| matcher.value.trim().is_empty()),
         || {
             Err(report!(ObservabilityError::InvalidDataValue {
                 field_name: "config.matchers"
@@ -343,48 +348,28 @@ fn validate_matchers(matchers: &[Matcher]) -> ObservabilityApiResult<()> {
     )
 }
 
-fn is_label_key(key: &str) -> bool {
-    !key.is_empty()
-        && key.chars().count() <= MAX_LABEL_KEY_CHARS
-        && key.chars().all(is_label_key_char)
-}
-
-fn build_alert_action_list_response(
-    actions: Vec<AlertAction>,
-) -> ObservabilityApiResult<api::AlertActionListResponse> {
-    Ok(api::AlertActionListResponse {
+fn build_alert_action_list_response(actions: Vec<AlertAction>) -> api::AlertActionListResponse {
+    api::AlertActionListResponse {
         items: actions
             .into_iter()
             .map(build_alert_action_response)
-            .collect::<ObservabilityApiResult<_>>()?,
-    })
+            .collect(),
+    }
 }
 
-fn build_alert_action_response(
-    action: AlertAction,
-) -> ObservabilityApiResult<api::AlertActionResponse> {
-    let (action_type, config) = match &action.config {
-        AlertActionConfig::Notification(config) => (
-            api::AlertActionType::Notification,
-            serde_json::to_value(config),
-        ),
-        AlertActionConfig::Silence(config) => {
-            (api::AlertActionType::Silence, serde_json::to_value(config))
-        }
-        AlertActionConfig::Grouping(config) => {
-            (api::AlertActionType::Grouping, serde_json::to_value(config))
-        }
-    };
-    Ok(api::AlertActionResponse {
-        config: config.change_context(ObservabilityError::InternalServerError)?,
-        action_type,
+fn build_alert_action_response(action: AlertAction) -> api::AlertActionResponse {
+    api::AlertActionResponse {
         id: action.id,
         rule_id: action.rule_id,
-        status: action.status.to_string(),
+        config: api::AlertActionConfig::from(action.config),
+        status: match action.status {
+            AlertActionStatus::Active => api::AlertActionStatus::Active,
+            AlertActionStatus::Ended => api::AlertActionStatus::Ended,
+        },
         priority: action.priority,
         created_by: action.created_by,
         last_modified_by: action.last_modified_by,
         created_at: action.created_at,
         last_modified_at: action.last_modified_at,
-    })
+    }
 }
