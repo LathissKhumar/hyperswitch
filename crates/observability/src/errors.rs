@@ -102,6 +102,18 @@ pub enum ObservabilityError {
     #[error("Alert occurrence not found")]
     AlertOccurrenceNotFound,
 
+    #[error("Alert action not found")]
+    AlertActionNotFound,
+
+    #[error("Alert action is not active")]
+    AlertActionNotActive,
+
+    #[error("Invalid value provided: {field_name}")]
+    InvalidDataValue { field_name: &'static str },
+
+    #[error("Missing required param: {field_name}")]
+    MissingRequiredField { field_name: &'static str },
+
     /// The path named a destination that is not configured.
     #[error("No destination is configured under `{destination}`")]
     UnknownDestination {
@@ -166,6 +178,20 @@ impl ErrorSwitch<ApiErrorResponse> for ObservabilityError {
             Self::AlertOccurrenceNotFound => {
                 ApiErrorResponse::NotFound(ApiError::new("IR", 2, "Alert occurrence not found"))
             }
+            Self::AlertActionNotFound => {
+                ApiErrorResponse::NotFound(ApiError::new("IR", 2, "Alert action not found"))
+            }
+            Self::AlertActionNotActive => {
+                ApiErrorResponse::BadRequest(ApiError::new("IR", 4, "Alert action is not active"))
+            }
+            Self::InvalidDataValue { field_name } => ApiErrorResponse::BadRequest(ApiError::new(
+                "IR",
+                4,
+                format!("Invalid value provided: {field_name}"),
+            )),
+            Self::MissingRequiredField { field_name } => ApiErrorResponse::BadRequest(
+                ApiError::new("IR", 4, format!("Missing required param: {field_name}")),
+            ),
             Self::UnknownDestination { .. } => {
                 ApiErrorResponse::NotFound(ApiError::new("IR", 2, "Unknown destination"))
             }

@@ -18,8 +18,8 @@ use crate::{
     errors::types::{ApiError, ApiErrorResponse},
     logger,
     routes::{
-        alert_occurrence, alerts_info, blacklist, dictionary, evaluator, health_check,
-        lifecycle_events, metadata, notify, rule_toggles, thresholds,
+        alert_action, alert_occurrence, alerts_info, blacklist, dictionary, evaluator,
+        health_check, lifecycle_events, metadata, notify, rule_toggles, thresholds,
     },
     state::AppState,
 };
@@ -124,6 +124,24 @@ impl Alerts {
             .service(
                 web::resource("/occurrences/{id}")
                     .route(web::get().to(alert_occurrence::alert_occurrence_retrieve)),
+            )
+            .service(
+                web::resource("/rules/{rule_id}/actions")
+                    .route(web::post().to(alert_action::alert_action_create))
+                    .route(web::get().to(alert_action::alert_action_list)),
+            )
+            .service(
+                web::resource("/rules/{rule_id}/actions/order")
+                    .route(web::put().to(alert_action::alert_action_reorder)),
+            )
+            .service(
+                web::resource("/actions/{id}")
+                    .route(web::get().to(alert_action::alert_action_retrieve))
+                    .route(web::put().to(alert_action::alert_action_update)),
+            )
+            .service(
+                web::resource("/actions/{id}/end")
+                    .route(web::post().to(alert_action::alert_action_end)),
             )
             .service(
                 web::scope("/alerts_manager")
