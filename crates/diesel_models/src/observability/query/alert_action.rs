@@ -19,14 +19,6 @@ impl AlertActionNew {
     ) -> StorageResult<AlertAction> {
         generics::generic_insert(conn, self).await
     }
-
-    pub async fn batch_insert(
-        actions: Vec<Self>,
-        conn: &DatabaseConnectionWithContext<'_>,
-    ) -> StorageResult<()> {
-        generics::generic_insert::<_, _, AlertAction>(conn, actions).await?;
-        Ok(())
-    }
 }
 
 impl AlertAction {

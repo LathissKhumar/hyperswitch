@@ -220,13 +220,6 @@ macro_rules! impl_unused_alert_actions {
             ) -> StorageResult<Vec<alert_action::AlertAction>> {
                 Err(report!(DatabaseError::Others))
             }
-
-            async fn insert_alert_actions(
-                &self,
-                _actions: Vec<alert_action::AlertAction>,
-            ) -> StorageResult<()> {
-                Err(report!(DatabaseError::Others))
-            }
         }
     };
 }

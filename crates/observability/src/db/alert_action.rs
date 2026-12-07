@@ -9,8 +9,6 @@ pub trait AlertActionInterface {
         action: domain::AlertAction,
     ) -> StorageResult<domain::AlertAction>;
 
-    async fn insert_alert_actions(&self, actions: Vec<domain::AlertAction>) -> StorageResult<()>;
-
     async fn find_alert_action_by_id(&self, id: String) -> StorageResult<domain::AlertAction>;
 
     async fn list_alert_actions_by_rule_id(
@@ -30,17 +28,6 @@ impl AlertActionInterface for Store {
             .insert(&self.connection().await?)
             .await
             .map(domain::AlertAction::from)
-    }
-
-    async fn insert_alert_actions(&self, actions: Vec<domain::AlertAction>) -> StorageResult<()> {
-        storage::AlertActionNew::batch_insert(
-            actions
-                .into_iter()
-                .map(storage::AlertActionNew::from)
-                .collect(),
-            &self.connection().await?,
-        )
-        .await
     }
 
     async fn find_alert_action_by_id(&self, id: String) -> StorageResult<domain::AlertAction> {
