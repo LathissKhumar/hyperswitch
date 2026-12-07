@@ -8,6 +8,7 @@ use crate::observability::schema::alert_action_data;
 pub struct AlertActionDataNew {
     pub occurrence_id: String,
     pub action_id: String,
+    pub action_version: i32,
     pub metadata: AlertActionMetadata,
     pub created_at: PrimitiveDateTime,
     pub last_modified_at: PrimitiveDateTime,
@@ -20,6 +21,7 @@ pub struct AlertActionDataNew {
 pub struct AlertActionData {
     pub occurrence_id: String,
     pub action_id: String,
+    pub action_version: i32,
     pub metadata: AlertActionMetadata,
     pub created_at: PrimitiveDateTime,
     pub last_modified_at: PrimitiveDateTime,

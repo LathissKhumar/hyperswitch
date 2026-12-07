@@ -203,31 +203,10 @@ macro_rules! impl_unused_interfaces {
                 Err(report!(DatabaseError::Others))
             }
 
-            async fn insert_alert_action_with_update_by_id_status(
+            async fn insert_alert_actions(
                 &self,
-                _action: alert_action::AlertAction,
-                _id: String,
-                _status: alert_action::AlertActionStatus,
-                _update: alert_action::AlertActionUpdate,
-            ) -> StorageResult<alert_action::AlertAction> {
-                Err(report!(DatabaseError::Others))
-            }
-
-            async fn update_alert_action_by_id_status(
-                &self,
-                _id: String,
-                _status: alert_action::AlertActionStatus,
-                _update: alert_action::AlertActionUpdate,
-            ) -> StorageResult<alert_action::AlertAction> {
-                Err(report!(DatabaseError::Others))
-            }
-
-            async fn update_alert_actions_by_rule_id_status_ids(
-                &self,
-                _rule_id: String,
-                _status: alert_action::AlertActionStatus,
-                _updates: Vec<(String, alert_action::AlertActionUpdate)>,
-            ) -> StorageResult<Vec<alert_action::AlertAction>> {
+                _actions: Vec<alert_action::AlertAction>,
+            ) -> StorageResult<()> {
                 Err(report!(DatabaseError::Others))
             }
 
@@ -238,10 +217,10 @@ macro_rules! impl_unused_interfaces {
                 Err(report!(DatabaseError::Others))
             }
 
-            async fn find_alert_action_data_by_occurrence_id_action_ids_optional(
+            async fn find_alert_action_data_by_occurrence_id_action_id_optional(
                 &self,
                 _occurrence_id: String,
-                _action_ids: Vec<String>,
+                _action_id: String,
             ) -> StorageResult<Option<alert_action::AlertActionData>> {
                 Err(report!(DatabaseError::Others))
             }

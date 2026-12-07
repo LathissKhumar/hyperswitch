@@ -22,15 +22,14 @@ impl AlertActionDataNew {
 }
 
 impl AlertActionData {
-    pub async fn find_optional_by_occurrence_id_action_ids(
+    pub async fn find_optional_by_occurrence_id_action_id(
         conn: &DatabaseConnectionWithContext<'_>,
         occurrence_id: String,
-        action_ids: Vec<String>,
+        action_id: String,
     ) -> StorageResult<Option<Self>> {
         dsl::alert_action_data
             .filter(dsl::occurrence_id.eq(occurrence_id))
-            .filter(dsl::action_id.eq_any(action_ids))
-            .order(dsl::created_at.desc())
+            .filter(dsl::action_id.eq(action_id))
             .select(Self::as_select())
             .first_async(conn.raw_connection())
             .await
