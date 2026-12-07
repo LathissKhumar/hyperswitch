@@ -1,12 +1,45 @@
+use common_types::alert_rules::{self, GroupingConfig, NotificationConfig, SilenceConfig};
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(
+    tag = "type",
+    content = "config",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum AlertActionConfig {
+    Notification(NotificationConfig),
+    Silence(SilenceConfig),
+    Grouping(GroupingConfig),
+}
+
+impl From<AlertActionConfig> for alert_rules::AlertActionConfig {
+    fn from(config: AlertActionConfig) -> Self {
+        match config {
+            AlertActionConfig::Notification(config) => Self::Notification(config),
+            AlertActionConfig::Silence(config) => Self::Silence(config),
+            AlertActionConfig::Grouping(config) => Self::Grouping(config),
+        }
+    }
+}
+
+impl From<alert_rules::AlertActionConfig> for AlertActionConfig {
+    fn from(config: alert_rules::AlertActionConfig) -> Self {
+        match config {
+            alert_rules::AlertActionConfig::Notification(config) => Self::Notification(config),
+            alert_rules::AlertActionConfig::Silence(config) => Self::Silence(config),
+            alert_rules::AlertActionConfig::Grouping(config) => Self::Grouping(config),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum AlertActionType {
-    Notification,
-    Silence,
-    Grouping,
+pub enum AlertActionStatus {
+    Active,
+    Ended,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
@@ -25,20 +58,16 @@ pub struct AlertActionListConstraints {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct AlertActionCreateRequest {
-    #[serde(rename = "type")]
-    pub action_type: AlertActionType,
-    pub config: serde_json::Value,
+    #[serde(flatten)]
+    pub config: AlertActionConfig,
     pub priority: Option<i32>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(transparent)]
 pub struct AlertActionUpdateRequest {
-    #[serde(rename = "type")]
-    pub action_type: AlertActionType,
-    pub config: serde_json::Value,
+    pub config: AlertActionConfig,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -51,10 +80,9 @@ pub struct AlertActionOrderRequest {
 pub struct AlertActionResponse {
     pub id: String,
     pub rule_id: String,
-    #[serde(rename = "type")]
-    pub action_type: AlertActionType,
-    pub config: serde_json::Value,
-    pub status: String,
+    #[serde(flatten)]
+    pub config: AlertActionConfig,
+    pub status: AlertActionStatus,
     pub priority: i32,
     pub created_by: String,
     pub last_modified_by: String,
