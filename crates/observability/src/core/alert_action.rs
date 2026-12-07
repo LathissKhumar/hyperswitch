@@ -33,7 +33,7 @@ pub async fn create_alert_action(
             })?;
             priority
         }
-        None => list_active_alert_actions(&state, rule_id.clone())
+        None => list_active_alert_actions_by_rule_id(&state, rule_id.clone())
             .await?
             .last()
             .map_or(1, |action| action.priority.saturating_add(1)),
@@ -69,7 +69,7 @@ pub async fn list_alert_actions(
     };
     let actions = state
         .store
-        .list_alert_actions(rule_id, status)
+        .list_alert_actions_by_rule_id(rule_id, status)
         .await
         .change_context(ObservabilityError::InternalServerError)
         .attach_printable("Failed to list alert actions")?;
@@ -80,7 +80,7 @@ pub async fn retrieve_alert_action(
     state: AppState,
     id: String,
 ) -> ObservabilityApiResult<api::AlertActionResponse> {
-    build_alert_action_response(find_alert_action(&state, id).await?)
+    build_alert_action_response(find_alert_action_by_id(&state, id).await?)
 }
 
 pub async fn update_alert_action(
@@ -88,12 +88,12 @@ pub async fn update_alert_action(
     (id, actor, request): (String, Option<String>, api::AlertActionUpdateRequest),
 ) -> ObservabilityApiResult<api::AlertActionResponse> {
     let actor = validate_actor(actor)?;
-    let current = find_active_alert_action(&state, id).await?;
+    let current = find_active_alert_action_by_id(&state, id).await?;
     let config = parse_config(&state, request.action_type, request.config)?;
     let now = date_time::now();
     let action = state
         .store
-        .replace_alert_action(
+        .insert_alert_action_and_end_by_id(
             current.id,
             AlertAction {
                 id: generate_time_ordered_id("act"),
@@ -117,23 +117,23 @@ pub async fn end_alert_action(
     (id, actor): (String, Option<String>),
 ) -> ObservabilityApiResult<api::AlertActionResponse> {
     let actor = validate_actor(actor)?;
-    let current = find_active_alert_action(&state, id).await?;
+    let current = find_active_alert_action_by_id(&state, id).await?;
     let action = state
         .store
-        .end_alert_action(current.id, actor, date_time::now())
+        .end_alert_action_by_id(current.id, actor, date_time::now())
         .await
         .map_err(not_active_or_internal)?;
     build_alert_action_response(action)
 }
 
-pub async fn reorder_alert_actions(
+pub async fn update_alert_action_order(
     state: AppState,
     (rule_id, actor, request): (String, Option<String>, api::AlertActionOrderRequest),
 ) -> ObservabilityApiResult<api::AlertActionListResponse> {
     let actor = validate_actor(actor)?;
     validate_rule_id(&state, &rule_id)?;
     let requested: BTreeSet<&String> = request.action_ids.iter().collect();
-    let active = list_active_alert_actions(&state, rule_id.clone()).await?;
+    let active = list_active_alert_actions_by_rule_id(&state, rule_id.clone()).await?;
     when(
         requested.len() != request.action_ids.len()
             || requested
@@ -149,29 +149,41 @@ pub async fn reorder_alert_actions(
     )?;
     let actions = state
         .store
-        .reorder_alert_actions(rule_id, request.action_ids, actor, date_time::now())
+        .update_alert_action_priorities_by_rule_id(
+            rule_id,
+            request.action_ids,
+            actor,
+            date_time::now(),
+        )
         .await
         .change_context(ObservabilityError::InternalServerError)
         .attach_printable("Failed to reorder alert actions")?;
     build_alert_action_list_response(actions)
 }
 
-async fn find_alert_action(state: &AppState, id: String) -> ObservabilityApiResult<AlertAction> {
-    state.store.find_alert_action(id).await.map_err(|error| {
-        let not_found = matches!(error.current_context(), DatabaseError::NotFound);
-        error.change_context(if not_found {
-            ObservabilityError::AlertActionNotFound
-        } else {
-            ObservabilityError::InternalServerError
-        })
-    })
-}
-
-async fn find_active_alert_action(
+async fn find_alert_action_by_id(
     state: &AppState,
     id: String,
 ) -> ObservabilityApiResult<AlertAction> {
-    let action = find_alert_action(state, id).await?;
+    state
+        .store
+        .find_alert_action_by_id(id)
+        .await
+        .map_err(|error| {
+            let not_found = matches!(error.current_context(), DatabaseError::NotFound);
+            error.change_context(if not_found {
+                ObservabilityError::AlertActionNotFound
+            } else {
+                ObservabilityError::InternalServerError
+            })
+        })
+}
+
+async fn find_active_alert_action_by_id(
+    state: &AppState,
+    id: String,
+) -> ObservabilityApiResult<AlertAction> {
+    let action = find_alert_action_by_id(state, id).await?;
     when(action.status != AlertActionStatus::Active, || {
         Err(report!(ObservabilityError::AlertActionNotActive))
     })?;
@@ -187,13 +199,13 @@ fn not_active_or_internal(error: Report<DatabaseError>) -> Report<ObservabilityE
     })
 }
 
-async fn list_active_alert_actions(
+async fn list_active_alert_actions_by_rule_id(
     state: &AppState,
     rule_id: String,
 ) -> ObservabilityApiResult<Vec<AlertAction>> {
     state
         .store
-        .list_alert_actions(rule_id, Some(AlertActionStatus::Active))
+        .list_alert_actions_by_rule_id(rule_id, Some(AlertActionStatus::Active))
         .await
         .change_context(ObservabilityError::InternalServerError)
         .attach_printable("Failed to list alert actions")

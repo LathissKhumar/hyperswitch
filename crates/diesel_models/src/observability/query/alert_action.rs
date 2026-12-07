@@ -22,10 +22,10 @@ impl AlertActionNew {
         generics::generic_insert(conn, self).await
     }
 
-    pub async fn replace(
+    pub async fn insert_and_end_by_id(
         self,
-        id: String,
         conn: &DatabaseConnectionWithContext<'_>,
+        id: String,
     ) -> StorageResult<AlertAction> {
         conn.raw_connection()
             .transaction_async(move |connection| async move {
@@ -80,7 +80,7 @@ impl AlertAction {
             .map_err(|error| report!(error).change_context(DatabaseError::Others))
     }
 
-    pub async fn end(
+    pub async fn end_by_id(
         conn: &DatabaseConnectionWithContext<'_>,
         id: String,
         last_modified_by: String,
@@ -103,7 +103,7 @@ impl AlertAction {
         .switch()
     }
 
-    pub async fn reorder(
+    pub async fn update_priorities_by_rule_id(
         conn: &DatabaseConnectionWithContext<'_>,
         rule_id: String,
         action_ids: Vec<String>,

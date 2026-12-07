@@ -1,6 +1,7 @@
 use common_types::alert_rules::Severity;
 pub use data_storage::{AlertActionMetadata, AlertActionOutcome};
 use diesel_models::observability::{alert_action as storage, alert_action_data as data_storage};
+use storage::AlertActionConfigData;
 pub use storage::{AlertActionStatus, AlertActionType};
 use time::PrimitiveDateTime;
 
@@ -83,7 +84,7 @@ impl TryFrom<AlertAction> for storage::AlertActionNew {
             id: action.id,
             rule_id: action.rule_id,
             action_type,
-            config,
+            config: AlertActionConfigData::V1(config),
             status: action.status,
             priority: action.priority,
             created_by: action.created_by,
@@ -98,15 +99,14 @@ impl TryFrom<storage::AlertAction> for AlertAction {
     type Error = serde_json::Error;
 
     fn try_from(row: storage::AlertAction) -> Result<Self, Self::Error> {
+        let AlertActionConfigData::V1(config) = row.config;
         let config = match row.action_type {
             AlertActionType::Notification => {
-                AlertActionConfig::Notification(serde_json::from_value(row.config)?)
+                AlertActionConfig::Notification(serde_json::from_value(config)?)
             }
-            AlertActionType::Silence => {
-                AlertActionConfig::Silence(serde_json::from_value(row.config)?)
-            }
+            AlertActionType::Silence => AlertActionConfig::Silence(serde_json::from_value(config)?),
             AlertActionType::Grouping => {
-                AlertActionConfig::Grouping(serde_json::from_value(row.config)?)
+                AlertActionConfig::Grouping(serde_json::from_value(config)?)
             }
         };
         Ok(Self {

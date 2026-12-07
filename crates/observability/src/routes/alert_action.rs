@@ -94,7 +94,7 @@ pub async fn alert_action_end(
     .await
 }
 
-pub async fn alert_action_reorder(
+pub async fn alert_action_order_update(
     state: web::Data<AppState>,
     request: HttpRequest,
     rule_id: web::Path<String>,
@@ -104,7 +104,7 @@ pub async fn alert_action_reorder(
         state.get_ref().clone(),
         &request,
         (rule_id.into_inner(), actor(&request), payload.into_inner()),
-        core::alert_action::reorder_alert_actions,
+        core::alert_action::update_alert_action_order,
         &auth::InternalApiKeyAuth,
     )
     .await
