@@ -242,6 +242,15 @@ macro_rules! impl_unused_interfaces {
             ) -> StorageResult<Option<alert_action::AlertActionData>> {
                 Err(report!(DatabaseError::Others))
             }
+
+            async fn find_previous_grouped_occurrence_id(
+                &self,
+                _rule_id: String,
+                _occurrence_id: String,
+                _group: Vec<(String, String)>,
+            ) -> StorageResult<Option<String>> {
+                Err(report!(DatabaseError::Others))
+            }
         }
     };
 }

@@ -1,3 +1,4 @@
+mod alert_action;
 pub mod grafana_cloudwatch;
 pub mod grafana_loki;
 
@@ -24,6 +25,7 @@ use crate::{
         Outcome,
     },
     domain_models::{
+        alert_action::{AlertActionConfig, AlertActionStatus},
         alert_occurrence::{AlertOccurrence, AlertOccurrenceData, AlertOccurrenceDataV1},
         evaluator::{
             AlertEvaluationLevel, Breach, Delivery, Evaluation, EvaluatorError, EvaluatorResult,
@@ -105,11 +107,25 @@ pub async fn notify(
                 async move {
                     let runs = evaluate_rule(&state, rule, now).await;
                     let occurrences = build_alert_occurrences(rule, &runs, now);
+                    let actions = state
+                        .store
+                        .list_alert_actions(rule.id.clone(), None)
+                        .await
+                        .unwrap_or_else(|error| {
+                            logger::error!(tag = "alert_action_failed", rule_id = %rule.id, error = ?error, "Failed to load alert actions");
+                            Vec::new()
+                        });
+                    let notified_by_actions = actions.iter().any(|action| {
+                        action.status == AlertActionStatus::Active
+                            && matches!(action.config, AlertActionConfig::Notification(_))
+                    });
                     let responses = join_all(runs.into_iter().map(|run| {
                         let state = state.clone();
                         async move {
                             let notification = match &run {
-                                RuleRun::Evaluated { notification, .. } => notification.as_ref(),
+                                RuleRun::Evaluated { notification, .. } => {
+                                    notification.as_ref().filter(|_| !notified_by_actions)
+                                }
                                 RuleRun::Failed { notification, .. } => Some(notification),
                             };
                             let delivery = match notification {
@@ -122,7 +138,8 @@ pub async fn notify(
                         }
                     }))
                     .await;
-                    record_occurrences(&state, rule, occurrences).await;
+                    let fires = record_occurrences(&state, rule, occurrences).await;
+                    alert_action::run_alert_actions(&state, &actions, fires, now).await;
                     responses
                 }
             }),
@@ -378,31 +395,34 @@ fn build_alert_occurrences(
     rule: &RuleDefinition,
     runs: &[RuleRun],
     now: PrimitiveDateTime,
-) -> Vec<AlertOccurrence> {
+) -> Vec<(AlertOccurrence, Notification)> {
     runs.iter()
         .filter_map(|run| match run {
             RuleRun::Evaluated {
                 level: _,
                 labels: _,
                 breach: Some(breach),
-                notification: _,
-            } => Some(AlertOccurrence {
-                id: generate_time_ordered_id("occ"),
-                rule_id: rule.id.clone(),
-                occurrence_data: AlertOccurrenceData::V1(AlertOccurrenceDataV1 {
-                    current: breach.current,
-                    threshold: breach.threshold,
-                    expected: None,
-                    volume: None,
-                    annotations: BTreeMap::from([(
-                        "description".to_owned(),
-                        breach.description.clone(),
-                    )]),
-                }),
-                created_at: now,
-                last_modified_at: now,
-                labels: breach.labels.clone(),
-            }),
+                notification: Some(notification),
+            } => Some((
+                AlertOccurrence {
+                    id: generate_time_ordered_id("occ"),
+                    rule_id: rule.id.clone(),
+                    occurrence_data: AlertOccurrenceData::V1(AlertOccurrenceDataV1 {
+                        current: breach.current,
+                        threshold: breach.threshold,
+                        expected: None,
+                        volume: None,
+                        annotations: BTreeMap::from([(
+                            "description".to_owned(),
+                            breach.description.clone(),
+                        )]),
+                    }),
+                    created_at: now,
+                    last_modified_at: now,
+                    labels: breach.labels.clone(),
+                },
+                notification.clone(),
+            )),
             _ => None,
         })
         .collect()
@@ -411,13 +431,18 @@ fn build_alert_occurrences(
 async fn record_occurrences(
     state: &AppState,
     rule: &RuleDefinition,
-    occurrences: Vec<AlertOccurrence>,
-) {
-    for occurrence in occurrences {
-        if let Err(error) = state.store.insert_alert_occurrence(occurrence).await {
-            logger::error!(tag = "evaluator_record_failed", rule_id = %rule.id, error = ?error, "Failed to record alert occurrence");
+    occurrences: Vec<(AlertOccurrence, Notification)>,
+) -> Vec<(AlertOccurrence, Notification)> {
+    let mut recorded = Vec::with_capacity(occurrences.len());
+    for (occurrence, notification) in occurrences {
+        match state.store.insert_alert_occurrence(occurrence).await {
+            Ok(occurrence) => recorded.push((occurrence, notification)),
+            Err(error) => {
+                logger::error!(tag = "evaluator_record_failed", rule_id = %rule.id, error = ?error, "Failed to record alert occurrence")
+            }
         }
     }
+    recorded
 }
 
 fn evaluate_series(
@@ -490,16 +515,7 @@ async fn deliver_notification(state: AppState, notification: &Notification) -> D
     match notifier::notify_chat(
         state,
         &notification.destination,
-        ChatNotifyRequest {
-            text: Secret::new(notification.message.clone()),
-            reply_to: None,
-            alert: Some(ChatAlert {
-                state: AlertState::Firing,
-                severity: notification.severity,
-                title: Secret::new(notification.title.clone()),
-                region: Some(notification.region.clone()),
-            }),
-        },
+        chat_notify_request(notification, None),
     )
     .await
     {
@@ -526,6 +542,19 @@ async fn deliver_notification(state: AppState, notification: &Notification) -> D
                 error: Some(error),
             }
         }
+    }
+}
+
+fn chat_notify_request(notification: &Notification, reply_to: Option<String>) -> ChatNotifyRequest {
+    ChatNotifyRequest {
+        text: Secret::new(notification.message.clone()),
+        reply_to,
+        alert: Some(ChatAlert {
+            state: AlertState::Firing,
+            severity: notification.severity,
+            title: Secret::new(notification.title.clone()),
+            region: Some(notification.region.clone()),
+        }),
     }
 }
 

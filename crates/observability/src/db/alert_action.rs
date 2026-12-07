@@ -1,6 +1,6 @@
 use diesel_models::{
     errors::DatabaseError,
-    observability::{alert_action as storage, alert_action_data as data_storage},
+    observability::{alert_action as storage, alert_action_data as data_storage, alert_label},
     StorageResult,
 };
 use error_stack::ResultExt;
@@ -54,6 +54,13 @@ pub trait AlertActionInterface {
         occurrence_id: String,
         action_ids: Vec<String>,
     ) -> StorageResult<Option<domain::AlertActionData>>;
+
+    async fn find_previous_grouped_occurrence_id(
+        &self,
+        rule_id: String,
+        occurrence_id: String,
+        group: Vec<(String, String)>,
+    ) -> StorageResult<Option<String>>;
 }
 
 #[async_trait::async_trait]
@@ -153,6 +160,21 @@ impl AlertActionInterface for Store {
         )
         .await
         .map(|data| data.map(domain::AlertActionData::from))
+    }
+
+    async fn find_previous_grouped_occurrence_id(
+        &self,
+        rule_id: String,
+        occurrence_id: String,
+        group: Vec<(String, String)>,
+    ) -> StorageResult<Option<String>> {
+        alert_label::AlertLabel::find_previous_occurrence_id_in_group(
+            &self.connection().await?,
+            rule_id,
+            occurrence_id,
+            group,
+        )
+        .await
     }
 }
 

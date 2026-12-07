@@ -47,6 +47,7 @@ impl From<Severity> for AlertEvaluationLevel {
     }
 }
 
+#[derive(Clone)]
 pub struct Notification {
     pub heading: String,
     pub destination: String,
