@@ -1,5 +1,6 @@
 use common_types::alert_rules::Severity;
-use diesel_models::observability::alert_action as storage;
+pub use data_storage::{AlertActionMetadata, AlertActionOutcome};
+use diesel_models::observability::{alert_action as storage, alert_action_data as data_storage};
 pub use storage::{AlertActionStatus, AlertActionType};
 use time::PrimitiveDateTime;
 
@@ -119,5 +120,38 @@ impl TryFrom<storage::AlertAction> for AlertAction {
             created_at: row.created_at,
             last_modified_at: row.last_modified_at,
         })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AlertActionData {
+    pub occurrence_id: String,
+    pub action_id: String,
+    pub metadata: AlertActionMetadata,
+    pub created_at: PrimitiveDateTime,
+    pub last_modified_at: PrimitiveDateTime,
+}
+
+impl From<AlertActionData> for data_storage::AlertActionDataNew {
+    fn from(data: AlertActionData) -> Self {
+        Self {
+            occurrence_id: data.occurrence_id,
+            action_id: data.action_id,
+            metadata: data.metadata,
+            created_at: data.created_at,
+            last_modified_at: data.last_modified_at,
+        }
+    }
+}
+
+impl From<data_storage::AlertActionData> for AlertActionData {
+    fn from(row: data_storage::AlertActionData) -> Self {
+        Self {
+            occurrence_id: row.occurrence_id,
+            action_id: row.action_id,
+            metadata: row.metadata,
+            created_at: row.created_at,
+            last_modified_at: row.last_modified_at,
+        }
     }
 }

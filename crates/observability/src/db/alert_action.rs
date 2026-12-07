@@ -1,4 +1,8 @@
-use diesel_models::{errors::DatabaseError, observability::alert_action as storage, StorageResult};
+use diesel_models::{
+    errors::DatabaseError,
+    observability::{alert_action as storage, alert_action_data as data_storage},
+    StorageResult,
+};
 use error_stack::ResultExt;
 use time::PrimitiveDateTime;
 
@@ -39,6 +43,17 @@ pub trait AlertActionInterface {
         last_modified_by: String,
         last_modified_at: PrimitiveDateTime,
     ) -> StorageResult<Vec<domain::AlertAction>>;
+
+    async fn insert_alert_action_data(
+        &self,
+        data: domain::AlertActionData,
+    ) -> StorageResult<domain::AlertActionData>;
+
+    async fn find_alert_action_data(
+        &self,
+        occurrence_id: String,
+        action_ids: Vec<String>,
+    ) -> StorageResult<Option<domain::AlertActionData>>;
 }
 
 #[async_trait::async_trait]
@@ -114,6 +129,30 @@ impl AlertActionInterface for Store {
         )
         .await
         .and_then(|actions| actions.into_iter().map(to_domain).collect())
+    }
+
+    async fn insert_alert_action_data(
+        &self,
+        data: domain::AlertActionData,
+    ) -> StorageResult<domain::AlertActionData> {
+        data_storage::AlertActionDataNew::from(data)
+            .insert(&self.connection().await?)
+            .await
+            .map(domain::AlertActionData::from)
+    }
+
+    async fn find_alert_action_data(
+        &self,
+        occurrence_id: String,
+        action_ids: Vec<String>,
+    ) -> StorageResult<Option<domain::AlertActionData>> {
+        data_storage::AlertActionData::find_by_occurrence_and_action_ids(
+            &self.connection().await?,
+            occurrence_id,
+            action_ids,
+        )
+        .await
+        .map(|data| data.map(domain::AlertActionData::from))
     }
 }
 
