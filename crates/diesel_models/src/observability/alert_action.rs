@@ -1,4 +1,4 @@
-use common_types::alert_rules::AlertActionConfig;
+use common_types::alert_actions::AlertActionConfig;
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use time::PrimitiveDateTime;
 

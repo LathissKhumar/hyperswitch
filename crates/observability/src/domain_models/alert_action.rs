@@ -1,4 +1,4 @@
-pub use common_types::alert_rules::{
+pub use common_types::alert_actions::{
     AlertActionConfig, GroupingConfig, MatchOperator, Matcher, NotificationConfig, SilenceConfig,
 };
 use diesel_models::observability::alert_action as storage;
