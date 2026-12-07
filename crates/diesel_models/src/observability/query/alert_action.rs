@@ -38,21 +38,13 @@ impl AlertAction {
             })
     }
 
-    pub async fn list_by_rule_id(
-        conn: &DatabaseConnectionWithContext<'_>,
-        rule_id: String,
-        status: Option<AlertActionStatus>,
-    ) -> StorageResult<Vec<Self>> {
-        let mut actions: Vec<Self> = dsl::alert_action
-            .filter(dsl::rule_id.eq(rule_id))
+    pub async fn list(conn: &DatabaseConnectionWithContext<'_>) -> StorageResult<Vec<Self>> {
+        dsl::alert_action
             .distinct_on(dsl::id)
             .order((dsl::id, dsl::version.desc()))
             .select(Self::as_select())
             .load_async(conn.raw_connection())
             .await
-            .map_err(|error| report!(error).change_context(DatabaseError::Others))?;
-        actions.retain(|action| status.is_none_or(|status| action.status == status));
-        actions.sort_by(|left, right| (left.priority, &left.id).cmp(&(right.priority, &right.id)));
-        Ok(actions)
+            .map_err(|error| report!(error).change_context(DatabaseError::Others))
     }
 }

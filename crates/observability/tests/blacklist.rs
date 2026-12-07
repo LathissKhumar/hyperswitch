@@ -652,11 +652,7 @@ impl observability::db::alert_action::AlertActionInterface for MemoryStore {
         Err(report!(DatabaseError::Others))
     }
 
-    async fn list_alert_actions_by_rule_id(
-        &self,
-        _rule_id: String,
-        _status: Option<alert_action::AlertActionStatus>,
-    ) -> StorageResult<Vec<alert_action::AlertAction>> {
+    async fn list_alert_actions(&self) -> StorageResult<Vec<alert_action::AlertAction>> {
         Err(report!(DatabaseError::Others))
     }
 }
