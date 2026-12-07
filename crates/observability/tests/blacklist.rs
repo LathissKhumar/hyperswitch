@@ -694,7 +694,7 @@ impl observability::db::alert_action::AlertActionInterface for MemoryStore {
         Err(report!(DatabaseError::Others))
     }
 
-    async fn find_alert_action_data(
+    async fn find_alert_action_data_by_occurrence_id_action_ids_optional(
         &self,
         _occurrence_id: String,
         _action_ids: Vec<String>,

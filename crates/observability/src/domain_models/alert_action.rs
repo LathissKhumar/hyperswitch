@@ -1,5 +1,5 @@
 use common_types::alert_rules::Severity;
-pub use data_storage::{AlertActionMetadata, AlertActionOutcome};
+pub use data_storage::{AlertActionDataStatus, AlertActionMetadata, AlertActionMetadataV1};
 use diesel_models::observability::{alert_action as storage, alert_action_data as data_storage};
 use storage::AlertActionConfigData;
 pub use storage::{AlertActionStatus, AlertActionType};

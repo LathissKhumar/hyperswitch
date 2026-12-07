@@ -49,7 +49,7 @@ pub trait AlertActionInterface {
         data: domain::AlertActionData,
     ) -> StorageResult<domain::AlertActionData>;
 
-    async fn find_alert_action_data(
+    async fn find_alert_action_data_by_occurrence_id_action_ids_optional(
         &self,
         occurrence_id: String,
         action_ids: Vec<String>,
@@ -141,12 +141,12 @@ impl AlertActionInterface for Store {
             .map(domain::AlertActionData::from)
     }
 
-    async fn find_alert_action_data(
+    async fn find_alert_action_data_by_occurrence_id_action_ids_optional(
         &self,
         occurrence_id: String,
         action_ids: Vec<String>,
     ) -> StorageResult<Option<domain::AlertActionData>> {
-        data_storage::AlertActionData::find_by_occurrence_and_action_ids(
+        data_storage::AlertActionData::find_optional_by_occurrence_id_action_ids(
             &self.connection().await?,
             occurrence_id,
             action_ids,

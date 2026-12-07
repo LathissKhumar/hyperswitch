@@ -22,7 +22,7 @@ impl AlertActionDataNew {
 }
 
 impl AlertActionData {
-    pub async fn find_by_occurrence_and_action_ids(
+    pub async fn find_optional_by_occurrence_id_action_ids(
         conn: &DatabaseConnectionWithContext<'_>,
         occurrence_id: String,
         action_ids: Vec<String>,
