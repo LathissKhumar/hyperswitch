@@ -57,7 +57,7 @@ pub trait AlertActionInterface {
         &self,
         rule_id: String,
         occurrence_id: String,
-        group: Vec<(String, String)>,
+        labels: Vec<(domain::LabelKey, String)>,
     ) -> StorageResult<Option<String>>;
 }
 
@@ -157,13 +157,13 @@ impl AlertActionInterface for Store {
         &self,
         rule_id: String,
         occurrence_id: String,
-        group: Vec<(String, String)>,
+        labels: Vec<(domain::LabelKey, String)>,
     ) -> StorageResult<Option<String>> {
         alert_label::AlertLabel::find_optional_previous_occurrence_id_by_rule_id_labels(
             &self.connection().await?,
             rule_id,
             occurrence_id,
-            group,
+            labels,
         )
         .await
     }

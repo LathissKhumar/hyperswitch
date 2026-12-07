@@ -74,7 +74,8 @@ pub(super) async fn apply_alert_actions(
 
 fn labels_match(matchers: &[Matcher], labels: &BTreeMap<String, String>) -> bool {
     matchers.iter().all(|matcher| {
-        (labels.get(&matcher.key) == Some(&matcher.value)) == (matcher.op == MatchOperator::Eq)
+        (labels.get(matcher.key.as_ref()) == Some(&matcher.value))
+            == (matcher.op == MatchOperator::Eq)
     })
 }
 
@@ -107,7 +108,7 @@ async fn apply_grouping<'a>(
         .map(|key| {
             flow.occurrence
                 .labels
-                .get(key)
+                .get(key.as_ref())
                 .map(|value| (key.clone(), value.clone()))
         })
         .collect::<Option<Vec<_>>>()
@@ -247,11 +248,14 @@ mod tests {
     use time::macros::datetime;
 
     use super::*;
-    use crate::domain_models::alert_occurrence::{AlertOccurrenceData, AlertOccurrenceDataV1};
+    use crate::domain_models::{
+        alert_action::LabelKey,
+        alert_occurrence::{AlertOccurrenceData, AlertOccurrenceDataV1},
+    };
 
     fn matcher(key: &str, op: MatchOperator, value: &str) -> Matcher {
         Matcher {
-            key: key.to_owned(),
+            key: LabelKey::try_from(key.to_owned()).unwrap(),
             op,
             value: value.to_owned(),
         }

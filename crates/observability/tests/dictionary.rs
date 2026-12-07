@@ -248,7 +248,7 @@ macro_rules! impl_unused_interfaces {
                 &self,
                 _rule_id: String,
                 _occurrence_id: String,
-                _group: Vec<(String, String)>,
+                _labels: Vec<(alert_action::LabelKey, String)>,
             ) -> StorageResult<Option<String>> {
                 Err(report!(DatabaseError::Others))
             }
