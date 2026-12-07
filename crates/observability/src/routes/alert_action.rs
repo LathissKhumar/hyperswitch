@@ -79,7 +79,7 @@ pub async fn alert_action_update(
     .await
 }
 
-pub async fn alert_action_end(
+pub async fn alert_action_deactivate(
     state: web::Data<AppState>,
     request: HttpRequest,
     id: web::Path<String>,
@@ -88,7 +88,7 @@ pub async fn alert_action_end(
         state.get_ref().clone(),
         &request,
         (id.into_inner(), actor(&request)),
-        core::alert_action::end_alert_action,
+        core::alert_action::deactivate_alert_action,
         &auth::InternalApiKeyAuth,
     )
     .await

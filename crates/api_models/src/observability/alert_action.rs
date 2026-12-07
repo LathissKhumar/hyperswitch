@@ -1,4 +1,4 @@
-use common_types::alert_rules::{self, GroupingConfig, NotificationConfig, SilenceConfig};
+use common_types::alert_actions::{self, GroupingConfig, NotificationConfig, SilenceConfig};
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
@@ -15,7 +15,7 @@ pub enum AlertActionConfig {
     Grouping(GroupingConfig),
 }
 
-impl From<AlertActionConfig> for alert_rules::AlertActionConfig {
+impl From<AlertActionConfig> for alert_actions::AlertActionConfig {
     fn from(config: AlertActionConfig) -> Self {
         match config {
             AlertActionConfig::Notification(config) => Self::Notification(config),
@@ -25,12 +25,12 @@ impl From<AlertActionConfig> for alert_rules::AlertActionConfig {
     }
 }
 
-impl From<alert_rules::AlertActionConfig> for AlertActionConfig {
-    fn from(config: alert_rules::AlertActionConfig) -> Self {
+impl From<alert_actions::AlertActionConfig> for AlertActionConfig {
+    fn from(config: alert_actions::AlertActionConfig) -> Self {
         match config {
-            alert_rules::AlertActionConfig::Notification(config) => Self::Notification(config),
-            alert_rules::AlertActionConfig::Silence(config) => Self::Silence(config),
-            alert_rules::AlertActionConfig::Grouping(config) => Self::Grouping(config),
+            alert_actions::AlertActionConfig::Notification(config) => Self::Notification(config),
+            alert_actions::AlertActionConfig::Silence(config) => Self::Silence(config),
+            alert_actions::AlertActionConfig::Grouping(config) => Self::Grouping(config),
         }
     }
 }
@@ -39,7 +39,7 @@ impl From<alert_rules::AlertActionConfig> for AlertActionConfig {
 #[serde(rename_all = "snake_case")]
 pub enum AlertActionStatus {
     Active,
-    Ended,
+    Inactive,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
