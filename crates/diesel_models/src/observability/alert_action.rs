@@ -1,4 +1,5 @@
-use diesel::{Identifiable, Insertable, Queryable, Selectable};
+use common_types::alert_rules::AlertActionConfig;
+use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use time::PrimitiveDateTime;
 
 use crate::observability::schema::alert_action;
@@ -88,7 +89,57 @@ pub enum AlertActionType {
 #[diesel(sql_type = diesel::sql_types::Jsonb)]
 #[serde(tag = "version", rename_all = "snake_case")]
 pub enum AlertActionConfigData {
-    V1(serde_json::Value),
+    V1(AlertActionConfig),
 }
 
 common_utils::impl_to_sql_from_sql_json!(AlertActionConfigData);
+
+#[derive(Clone, Debug)]
+pub enum AlertActionUpdate {
+    StatusUpdate {
+        status: AlertActionStatus,
+        last_modified_by: String,
+        last_modified_at: PrimitiveDateTime,
+    },
+    PriorityUpdate {
+        priority: i32,
+        last_modified_by: String,
+        last_modified_at: PrimitiveDateTime,
+    },
+}
+
+#[derive(Clone, Debug, AsChangeset)]
+#[diesel(table_name = alert_action)]
+pub struct AlertActionUpdateInternal {
+    pub status: Option<AlertActionStatus>,
+    pub priority: Option<i32>,
+    pub last_modified_by: String,
+    pub last_modified_at: PrimitiveDateTime,
+}
+
+impl From<AlertActionUpdate> for AlertActionUpdateInternal {
+    fn from(update: AlertActionUpdate) -> Self {
+        match update {
+            AlertActionUpdate::StatusUpdate {
+                status,
+                last_modified_by,
+                last_modified_at,
+            } => Self {
+                status: Some(status),
+                priority: None,
+                last_modified_by,
+                last_modified_at,
+            },
+            AlertActionUpdate::PriorityUpdate {
+                priority,
+                last_modified_by,
+                last_modified_at,
+            } => Self {
+                status: None,
+                priority: Some(priority),
+                last_modified_by,
+                last_modified_at,
+            },
+        }
+    }
+}

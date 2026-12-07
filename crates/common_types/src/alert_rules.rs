@@ -306,3 +306,86 @@ mod tests {
         .is_err());
     }
 }
+
+const MAX_LABEL_KEY_CHARS: usize = 64;
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct LabelKey(String);
+
+impl TryFrom<String> for LabelKey {
+    type Error = &'static str;
+
+    fn try_from(key: String) -> Result<Self, Self::Error> {
+        let valid = !key.is_empty()
+            && key.chars().count() <= MAX_LABEL_KEY_CHARS
+            && key
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.');
+        if valid {
+            Ok(Self(key))
+        } else {
+            Err("label key must be 1 to 64 characters from [a-z0-9_.]")
+        }
+    }
+}
+
+impl From<LabelKey> for String {
+    fn from(key: LabelKey) -> Self {
+        key.0
+    }
+}
+
+impl AsRef<str> for LabelKey {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum AlertActionConfig {
+    Notification(NotificationConfig),
+    Silence(SilenceConfig),
+    Grouping(GroupingConfig),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotificationConfig {
+    pub destination: String,
+    pub severities: Vec<Severity>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SilenceConfig {
+    pub matchers: Vec<Matcher>,
+    #[serde(with = "common_utils::custom_serde::iso8601")]
+    pub starts_at: time::PrimitiveDateTime,
+    #[serde(with = "common_utils::custom_serde::iso8601")]
+    pub ends_at: time::PrimitiveDateTime,
+    pub description: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GroupingConfig {
+    pub matchers: Vec<Matcher>,
+    pub group_by: Vec<LabelKey>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Matcher {
+    pub key: LabelKey,
+    pub op: MatchOperator,
+    pub value: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MatchOperator {
+    Eq,
+    Ne,
+}
