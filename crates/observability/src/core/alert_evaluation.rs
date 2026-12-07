@@ -39,7 +39,7 @@ use crate::{
 
 const LOOKBACK_SECONDS: u32 = 300;
 const MAX_LABELS: usize = 40;
-pub(crate) const MAX_LABEL_KEY_CHARS: usize = 64;
+const MAX_LABEL_KEY_CHARS: usize = 64;
 const MAX_LABEL_VALUE_CHARS: usize = 255;
 const RESERVED_LABELS: [&str; 5] = ["rule", "severity", "date", "week", "datasource"];
 
@@ -267,10 +267,6 @@ fn alert_labels(
     Ok(labels)
 }
 
-pub(crate) fn is_label_key_char(c: char) -> bool {
-    c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.'
-}
-
 fn normalise_labels(
     labels: &BTreeMap<String, String>,
 ) -> EvaluatorResult<BTreeMap<String, String>> {
@@ -290,7 +286,10 @@ fn normalise_labels(
                 "label key {key} is {key_chars} chars; max {MAX_LABEL_KEY_CHARS}"
             )));
         }
-        if !key.chars().all(is_label_key_char) {
+        if !key
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.')
+        {
             return Err(invalid(format!(
                 "label key {key} has characters outside [a-z0-9_.]"
             )));

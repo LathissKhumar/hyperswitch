@@ -201,29 +201,30 @@ macro_rules! impl_unused_interfaces {
                 Err(report!(DatabaseError::Others))
             }
 
-            async fn end_alert_action_by_id(
+            async fn insert_alert_action_with_update_by_id_status(
                 &self,
+                _action: alert_action::AlertAction,
                 _id: String,
-                _last_modified_by: String,
-                _last_modified_at: PrimitiveDateTime,
+                _status: alert_action::AlertActionStatus,
+                _update: alert_action::AlertActionUpdate,
             ) -> StorageResult<alert_action::AlertAction> {
                 Err(report!(DatabaseError::Others))
             }
 
-            async fn insert_alert_action_and_end_by_id(
+            async fn update_alert_action_by_id_status(
                 &self,
                 _id: String,
-                _replacement: alert_action::AlertAction,
+                _status: alert_action::AlertActionStatus,
+                _update: alert_action::AlertActionUpdate,
             ) -> StorageResult<alert_action::AlertAction> {
                 Err(report!(DatabaseError::Others))
             }
 
-            async fn update_alert_action_priorities_by_rule_id(
+            async fn update_alert_actions_by_rule_id_status_ids(
                 &self,
                 _rule_id: String,
-                _action_ids: Vec<String>,
-                _last_modified_by: String,
-                _last_modified_at: PrimitiveDateTime,
+                _status: alert_action::AlertActionStatus,
+                _updates: Vec<(String, alert_action::AlertActionUpdate)>,
             ) -> StorageResult<Vec<alert_action::AlertAction>> {
                 Err(report!(DatabaseError::Others))
             }
