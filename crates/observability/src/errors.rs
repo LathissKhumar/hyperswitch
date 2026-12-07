@@ -108,6 +108,9 @@ pub enum ObservabilityError {
     #[error("Alert action is not active")]
     AlertActionNotActive,
 
+    #[error("Alert action was changed by someone else")]
+    AlertActionVersionConflict,
+
     #[error("Invalid value provided: {field_name}")]
     InvalidDataValue { field_name: &'static str },
 
@@ -184,6 +187,11 @@ impl ErrorSwitch<ApiErrorResponse> for ObservabilityError {
             Self::AlertActionNotActive => {
                 ApiErrorResponse::BadRequest(ApiError::new("IR", 4, "Alert action is not active"))
             }
+            Self::AlertActionVersionConflict => ApiErrorResponse::BadRequest(ApiError::new(
+                "IR",
+                4,
+                "Alert action was changed by someone else; reload and retry",
+            )),
             Self::InvalidDataValue { field_name } => ApiErrorResponse::BadRequest(ApiError::new(
                 "IR",
                 4,
