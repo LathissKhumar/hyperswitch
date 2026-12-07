@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::alert_rules::Severity;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum AlertActionConfig {
     Notification(NotificationConfig),
     Silence(SilenceConfig),

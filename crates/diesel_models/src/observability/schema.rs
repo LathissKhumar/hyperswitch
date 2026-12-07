@@ -1,23 +1,19 @@
 // @generated automatically by Diesel CLI.
 
 diesel::table! {
-    alert_action (id) {
+    alert_action (id, version) {
         #[max_length = 64]
         id -> Varchar,
+        version -> Int4,
         #[max_length = 64]
         rule_id -> Varchar,
-        #[max_length = 32]
-        action_type -> Varchar,
         config -> Jsonb,
         #[max_length = 32]
         status -> Varchar,
         priority -> Int4,
         #[max_length = 64]
         created_by -> Varchar,
-        #[max_length = 64]
-        last_modified_by -> Varchar,
         created_at -> Timestamp,
-        last_modified_at -> Timestamp,
     }
 }
 
