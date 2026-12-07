@@ -152,14 +152,14 @@ macro_rules! impl_unused_interfaces {
                 Err(report!(DatabaseError::Others))
             }
 
-            async fn find_alert_action(
+            async fn find_alert_action_by_id(
                 &self,
                 _id: String,
             ) -> StorageResult<alert_action::AlertAction> {
                 Err(report!(DatabaseError::Others))
             }
 
-            async fn list_alert_actions(
+            async fn list_alert_actions_by_rule_id(
                 &self,
                 _rule_id: String,
                 _status: Option<alert_action::AlertActionStatus>,
@@ -167,7 +167,7 @@ macro_rules! impl_unused_interfaces {
                 Err(report!(DatabaseError::Others))
             }
 
-            async fn end_alert_action(
+            async fn end_alert_action_by_id(
                 &self,
                 _id: String,
                 _last_modified_by: String,
@@ -176,7 +176,7 @@ macro_rules! impl_unused_interfaces {
                 Err(report!(DatabaseError::Others))
             }
 
-            async fn replace_alert_action(
+            async fn insert_alert_action_and_end_by_id(
                 &self,
                 _id: String,
                 _replacement: alert_action::AlertAction,
@@ -184,7 +184,7 @@ macro_rules! impl_unused_interfaces {
                 Err(report!(DatabaseError::Others))
             }
 
-            async fn reorder_alert_actions(
+            async fn update_alert_action_priorities_by_rule_id(
                 &self,
                 _rule_id: String,
                 _action_ids: Vec<String>,

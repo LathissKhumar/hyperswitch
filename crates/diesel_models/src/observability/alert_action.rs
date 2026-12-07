@@ -10,7 +10,7 @@ pub struct AlertActionNew {
     pub rule_id: String,
     #[diesel(column_name = type_)]
     pub action_type: AlertActionType,
-    pub config: serde_json::Value,
+    pub config: AlertActionConfigData,
     pub status: AlertActionStatus,
     pub priority: i32,
     pub created_by: String,
@@ -28,7 +28,7 @@ pub struct AlertAction {
     pub rule_id: String,
     #[diesel(column_name = type_)]
     pub action_type: AlertActionType,
-    pub config: serde_json::Value,
+    pub config: AlertActionConfigData,
     pub status: AlertActionStatus,
     pub priority: i32,
     pub created_by: String,
@@ -75,3 +75,20 @@ pub enum AlertActionType {
     Silence,
     Grouping,
 }
+
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    serde::Deserialize,
+    serde::Serialize,
+    diesel::AsExpression,
+    diesel::FromSqlRow,
+)]
+#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[serde(tag = "version", rename_all = "snake_case")]
+pub enum AlertActionConfigData {
+    V1(serde_json::Value),
+}
+
+common_utils::impl_to_sql_from_sql_json!(AlertActionConfigData);
