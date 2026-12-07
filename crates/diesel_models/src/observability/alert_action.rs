@@ -54,7 +54,7 @@ pub struct AlertAction {
 #[strum(serialize_all = "snake_case")]
 pub enum AlertActionStatus {
     Active,
-    Ended,
+    Inactive,
 }
 
 #[derive(

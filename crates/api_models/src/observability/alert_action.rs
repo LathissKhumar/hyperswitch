@@ -39,7 +39,7 @@ impl From<alert_actions::AlertActionConfig> for AlertActionConfig {
 #[serde(rename_all = "snake_case")]
 pub enum AlertActionStatus {
     Active,
-    Ended,
+    Inactive,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize)]

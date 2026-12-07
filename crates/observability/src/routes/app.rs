@@ -140,8 +140,8 @@ impl Alerts {
                     .route(web::put().to(alert_action::alert_action_update)),
             )
             .service(
-                web::resource("/actions/{id}/end")
-                    .route(web::post().to(alert_action::alert_action_end)),
+                web::resource("/actions/{id}/deactivate")
+                    .route(web::post().to(alert_action::alert_action_deactivate)),
             )
             .service(
                 web::scope("/alerts_manager")

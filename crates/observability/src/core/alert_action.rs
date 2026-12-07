@@ -113,7 +113,7 @@ pub async fn update_alert_action(
             current.id,
             AlertActionStatus::Active,
             AlertActionUpdate::StatusUpdate {
-                status: AlertActionStatus::Ended,
+                status: AlertActionStatus::Inactive,
                 last_modified_by: actor,
                 last_modified_at: now,
             },
@@ -123,7 +123,7 @@ pub async fn update_alert_action(
     Ok(build_alert_action_response(action))
 }
 
-pub async fn end_alert_action(
+pub async fn deactivate_alert_action(
     state: AppState,
     (id, actor): (String, Option<String>),
 ) -> ObservabilityApiResult<api::AlertActionResponse> {
@@ -135,7 +135,7 @@ pub async fn end_alert_action(
             current.id,
             AlertActionStatus::Active,
             AlertActionUpdate::StatusUpdate {
-                status: AlertActionStatus::Ended,
+                status: AlertActionStatus::Inactive,
                 last_modified_by: actor,
                 last_modified_at: date_time::now(),
             },
@@ -364,7 +364,7 @@ fn build_alert_action_response(action: AlertAction) -> api::AlertActionResponse 
         config: api::AlertActionConfig::from(action.config),
         status: match action.status {
             AlertActionStatus::Active => api::AlertActionStatus::Active,
-            AlertActionStatus::Ended => api::AlertActionStatus::Ended,
+            AlertActionStatus::Inactive => api::AlertActionStatus::Inactive,
         },
         priority: action.priority,
         created_by: action.created_by,
