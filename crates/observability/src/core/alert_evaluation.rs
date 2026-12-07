@@ -15,7 +15,7 @@ use external_services::metrics_provider::{
 };
 use futures::future::join_all;
 use hyperswitch_masking::Secret;
-use time::{Duration, OffsetDateTime, PrimitiveDateTime};
+use time::{Duration, OffsetDateTime, PrimitiveDateTime, UtcOffset};
 
 use crate::{
     core::notifier,
@@ -38,6 +38,10 @@ use crate::{
 };
 
 const LOOKBACK_SECONDS: u32 = 300;
+const MAX_LABELS: usize = 40;
+const MAX_LABEL_KEY_CHARS: usize = 64;
+const MAX_LABEL_VALUE_CHARS: usize = 255;
+const RESERVED_LABELS: [&str; 5] = ["rule", "severity", "date", "week", "datasource"];
 
 #[async_trait::async_trait]
 pub trait AlertEvaluator<Q>: Send + Sync
@@ -217,6 +221,16 @@ fn rule_run(
             current: point.value,
             threshold: threshold.threshold,
             description: threshold.description.clone(),
+            labels: alert_labels(
+                &rule.id,
+                match &rule.config.query {
+                    AlertQuery::GrafanaCloudwatch(query) => &query.dimensions,
+                    AlertQuery::GrafanaLoki(query) => &query.context,
+                },
+                &evaluation.labels,
+                evaluation.level,
+                now,
+            )?,
         }),
         _ => None,
     };
@@ -226,6 +240,78 @@ fn rule_run(
         breach,
         notification,
     })
+}
+
+fn alert_labels(
+    rule_id: &str,
+    rule_labels: &BTreeMap<String, String>,
+    data_labels: &BTreeMap<String, String>,
+    level: AlertEvaluationLevel,
+    created_at: PrimitiveDateTime,
+) -> EvaluatorResult<BTreeMap<String, String>> {
+    let mut labels = normalise_labels(rule_labels)?;
+    labels.extend(normalise_labels(data_labels)?);
+    if labels.len() > MAX_LABELS {
+        return Err(Report::new(EvaluatorError::InvalidLabel(format!(
+            "rule {rule_id} produced {} labels; max {MAX_LABELS}",
+            labels.len()
+        ))));
+    }
+    let ist = created_at
+        .assume_utc()
+        .to_offset(UtcOffset::from_hms(5, 30, 0).change_context(EvaluatorError::InvalidTimeRange)?);
+    let (year, week, _) = ist.to_iso_week_date();
+    labels.insert("severity".to_owned(), level.to_string().to_lowercase());
+    labels.insert("date".to_owned(), ist.date().to_string());
+    labels.insert("week".to_owned(), format!("{year}-W{week:02}"));
+    Ok(labels)
+}
+
+fn normalise_labels(
+    labels: &BTreeMap<String, String>,
+) -> EvaluatorResult<BTreeMap<String, String>> {
+    let mut normalised = BTreeMap::new();
+    for (key, value) in labels {
+        let key = key.to_lowercase();
+        let invalid = |message: String| Report::new(EvaluatorError::InvalidLabel(message));
+        if RESERVED_LABELS.contains(&key.as_str()) {
+            return Err(invalid(format!("label {key} is reserved")));
+        }
+        if key.is_empty() {
+            return Err(invalid("label key is empty".to_owned()));
+        }
+        let key_chars = key.chars().count();
+        if key_chars > MAX_LABEL_KEY_CHARS {
+            return Err(invalid(format!(
+                "label key {key} is {key_chars} chars; max {MAX_LABEL_KEY_CHARS}"
+            )));
+        }
+        if !key
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.')
+        {
+            return Err(invalid(format!(
+                "label key {key} has characters outside [a-z0-9_.]"
+            )));
+        }
+        let value = value.trim();
+        if value.contains('\0') {
+            return Err(invalid(format!("label {key} value contains a NUL byte")));
+        }
+        let value_chars = value.chars().count();
+        if value_chars > MAX_LABEL_VALUE_CHARS {
+            return Err(invalid(format!(
+                "label {key} value is {value_chars} chars; max {MAX_LABEL_VALUE_CHARS}"
+            )));
+        }
+        if normalised.insert(key.clone(), value.to_owned()).is_some() {
+            return Err(invalid(format!(
+                "label {key} is set more than once with different case"
+            )));
+        }
+    }
+    normalised.retain(|_, value| !value.is_empty());
+    Ok(normalised)
 }
 
 #[allow(clippy::expect_used)]
@@ -314,6 +400,7 @@ fn build_alert_occurrences(
                 }),
                 created_at: now,
                 last_modified_at: now,
+                labels: breach.labels.clone(),
             }),
             _ => None,
         })
@@ -685,5 +772,193 @@ mod tests {
             datetime!(2026-03-18 10:05:00)
         )
         .is_err());
+    }
+
+    fn map(entries: &[(&str, &str)]) -> BTreeMap<String, String> {
+        entries
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect()
+    }
+
+    fn label_error(rule_labels: &[(&str, &str)], data_labels: &[(&str, &str)]) -> String {
+        format_error_report(
+            &alert_labels(
+                "r1",
+                &map(rule_labels),
+                &map(data_labels),
+                AlertEvaluationLevel::Warning,
+                datetime!(2026-03-18 10:00:00),
+            )
+            .unwrap_err(),
+        )
+    }
+
+    #[test]
+    fn labels_merge_rule_and_data_with_data_winning_and_engine_labels_added() {
+        let labels = alert_labels(
+            "r1",
+            &map(&[
+                ("Service", " router "),
+                ("flow", "rule"),
+                ("team", "payments"),
+            ]),
+            &map(&[("flow", "A"), ("Team", "  "), ("pod", "")]),
+            AlertEvaluationLevel::Critical,
+            datetime!(2026-03-18 10:00:00),
+        )
+        .unwrap();
+        assert_eq!(
+            labels,
+            map(&[
+                ("service", "router"),
+                ("flow", "A"),
+                ("team", "payments"),
+                ("severity", "critical"),
+                ("date", "2026-03-18"),
+                ("week", "2026-W12"),
+            ])
+        );
+    }
+
+    #[test]
+    fn date_and_week_are_in_ist_including_year_edges() {
+        let labels = |at| {
+            alert_labels(
+                "r1",
+                &BTreeMap::new(),
+                &BTreeMap::new(),
+                AlertEvaluationLevel::Info,
+                at,
+            )
+            .unwrap()
+        };
+        let new_year = labels(datetime!(2026-12-31 20:00:00));
+        assert_eq!(new_year.get("date").map(String::as_str), Some("2027-01-01"));
+        assert_eq!(new_year.get("week").map(String::as_str), Some("2026-W53"));
+        let before_midnight = labels(datetime!(2026-12-31 18:29:59));
+        assert_eq!(
+            before_midnight.get("date").map(String::as_str),
+            Some("2026-12-31")
+        );
+        let iso_next_year = labels(datetime!(2024-12-30 00:00:00));
+        assert_eq!(
+            iso_next_year.get("date").map(String::as_str),
+            Some("2024-12-30")
+        );
+        assert_eq!(
+            iso_next_year.get("week").map(String::as_str),
+            Some("2025-W01")
+        );
+        assert_eq!(
+            labels(datetime!(2026-03-18 10:00:00))
+                .get("severity")
+                .map(String::as_str),
+            Some("info")
+        );
+    }
+
+    #[test]
+    fn label_count_is_limited_to_forty_before_engine_labels() {
+        let forty: Vec<(String, String)> =
+            (0..40).map(|i| (format!("k{i}"), "v".to_owned())).collect();
+        let data: BTreeMap<String, String> = forty.into_iter().collect();
+        let labels = alert_labels(
+            "r1",
+            &BTreeMap::new(),
+            &data,
+            AlertEvaluationLevel::Warning,
+            datetime!(2026-03-18 10:00:00),
+        )
+        .unwrap();
+        assert_eq!(labels.len(), 43);
+        let mut data = data;
+        data.insert("k40".to_owned(), "v".to_owned());
+        let error = format_error_report(
+            &alert_labels(
+                "r1",
+                &map(&[("service", "router")]),
+                &data,
+                AlertEvaluationLevel::Warning,
+                datetime!(2026-03-18 10:00:00),
+            )
+            .unwrap_err(),
+        );
+        assert_eq!(error, "rule r1 produced 42 labels; max 40");
+    }
+
+    #[test]
+    fn label_keys_and_values_are_validated() {
+        let long_value = "x".repeat(312);
+        assert_eq!(
+            label_error(&[], &[("msg", long_value.as_str())]),
+            "label msg value is 312 chars; max 255"
+        );
+        let unicode = "é".repeat(255);
+        let labels = alert_labels(
+            "r1",
+            &BTreeMap::new(),
+            &map(&[("msg", unicode.as_str())]),
+            AlertEvaluationLevel::Warning,
+            datetime!(2026-03-18 10:00:00),
+        )
+        .unwrap();
+        assert_eq!(
+            labels.get("msg").map(String::as_str),
+            Some(unicode.as_str())
+        );
+        let unicode = "é".repeat(256);
+        assert_eq!(
+            label_error(&[], &[("msg", unicode.as_str())]),
+            "label msg value is 256 chars; max 255"
+        );
+        let long_key = "k".repeat(65);
+        assert_eq!(
+            label_error(&[], &[(long_key.as_str(), "v")]),
+            format!("label key {long_key} is 65 chars; max 64")
+        );
+        assert!(alert_labels(
+            "r1",
+            &BTreeMap::new(),
+            &map(&[("k".repeat(64).as_str(), "v")]),
+            AlertEvaluationLevel::Warning,
+            datetime!(2026-03-18 10:00:00),
+        )
+        .is_ok());
+        assert_eq!(
+            label_error(&[], &[("bad-key", "v")]),
+            "label key bad-key has characters outside [a-z0-9_.]"
+        );
+        assert_eq!(
+            label_error(&[], &[("bad\0key", "v")]),
+            "label key bad\0key has characters outside [a-z0-9_.]"
+        );
+        assert_eq!(label_error(&[], &[("", "v")]), "label key is empty");
+        assert_eq!(
+            label_error(&[], &[("msg", "a\0b")]),
+            "label msg value contains a NUL byte"
+        );
+    }
+
+    #[test]
+    fn case_clashes_and_reserved_keys_are_rejected() {
+        assert_eq!(
+            label_error(&[], &[("Node", "a"), ("node", "b")]),
+            "label node is set more than once with different case"
+        );
+        assert_eq!(
+            label_error(&[], &[("Node", "a"), ("node", "")]),
+            "label node is set more than once with different case"
+        );
+        for key in ["rule", "severity", "date", "week", "datasource", "Severity"] {
+            assert_eq!(
+                label_error(&[], &[(key, "x")]),
+                format!("label {} is reserved", key.to_lowercase())
+            );
+        }
+        assert_eq!(
+            label_error(&[("severity", "x")], &[]),
+            "label severity is reserved"
+        );
     }
 }

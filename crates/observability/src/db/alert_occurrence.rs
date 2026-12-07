@@ -1,6 +1,9 @@
 //! Storage operations for recorded alert fires.
 
-use diesel_models::{observability::alert_occurrence as storage, StorageResult};
+use diesel_models::{
+    observability::{alert_label::AlertLabelNew, alert_occurrence as storage},
+    StorageResult,
+};
 
 use crate::{db::Store, domain_models::alert_occurrence as domain};
 
@@ -28,10 +31,25 @@ impl AlertOccurrenceInterface for Store {
         &self,
         occurrence: domain::AlertOccurrence,
     ) -> StorageResult<domain::AlertOccurrence> {
+        let labels = occurrence.labels.clone();
+        let label_rows = occurrence
+            .labels
+            .iter()
+            .map(|(key, value)| AlertLabelNew {
+                occurrence_id: occurrence.id.clone(),
+                rule_id: occurrence.rule_id.clone(),
+                key: key.clone(),
+                value: value.clone(),
+                created_at: occurrence.created_at,
+            })
+            .collect();
         storage::AlertOccurrenceNew::from(occurrence)
-            .insert(&self.connection().await?)
+            .insert_with_labels(label_rows, &self.connection().await?)
             .await
-            .map(domain::AlertOccurrence::from)
+            .map(|row| domain::AlertOccurrence {
+                labels,
+                ..domain::AlertOccurrence::from(row)
+            })
     }
 
     async fn find_alert_occurrence(&self, id: String) -> StorageResult<domain::AlertOccurrence> {

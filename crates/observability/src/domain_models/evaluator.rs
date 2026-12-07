@@ -60,6 +60,7 @@ pub struct Breach {
     pub current: f64,
     pub threshold: f64,
     pub description: String,
+    pub labels: BTreeMap<String, String>,
 }
 
 pub enum RuleRun {
@@ -98,6 +99,8 @@ pub enum EvaluatorError {
     UnexpectedResponse,
     #[error("evaluation time range is invalid")]
     InvalidTimeRange,
+    #[error("{0}")]
+    InvalidLabel(String),
 }
 
 pub type EvaluatorResult<T> = CustomResult<T, EvaluatorError>;

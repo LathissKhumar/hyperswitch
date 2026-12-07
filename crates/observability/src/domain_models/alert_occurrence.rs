@@ -1,5 +1,7 @@
 //! A recorded alert fire.
 
+use std::collections::BTreeMap;
+
 use diesel_models::observability::alert_occurrence as storage;
 pub use storage::{
     AlertOccurrenceCursor, AlertOccurrenceData, AlertOccurrenceDataV1, CursorDirection,
@@ -13,6 +15,7 @@ pub struct AlertOccurrence {
     pub occurrence_data: AlertOccurrenceData,
     pub created_at: PrimitiveDateTime,
     pub last_modified_at: PrimitiveDateTime,
+    pub labels: BTreeMap<String, String>,
 }
 
 impl From<AlertOccurrence> for storage::AlertOccurrenceNew {
@@ -35,6 +38,7 @@ impl From<storage::AlertOccurrence> for AlertOccurrence {
             occurrence_data: row.occurrence_data,
             created_at: row.created_at,
             last_modified_at: row.last_modified_at,
+            labels: BTreeMap::new(),
         }
     }
 }

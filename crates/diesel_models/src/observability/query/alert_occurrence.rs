@@ -1,26 +1,42 @@
-use async_bb8_diesel::AsyncRunQueryDsl;
+use async_bb8_diesel::{AsyncConnection, AsyncRunQueryDsl};
 use diesel::{associations::HasTable, prelude::*};
 use error_stack::report;
 
 use crate::{
     errors::DatabaseError,
     observability::{
+        alert_label::AlertLabelNew,
         alert_occurrence::{
             AlertOccurrence, AlertOccurrenceCursor, AlertOccurrenceNew, AlertOccurrencePage,
             CursorDirection,
         },
-        schema::alert_occurrence::dsl,
+        schema::{alert_label, alert_occurrence::dsl},
     },
     query::generics,
     DatabaseConnectionWithContext, StorageResult,
 };
 
 impl AlertOccurrenceNew {
-    pub async fn insert(
+    pub async fn insert_with_labels(
         self,
+        labels: Vec<AlertLabelNew>,
         conn: &DatabaseConnectionWithContext<'_>,
     ) -> StorageResult<AlertOccurrence> {
-        generics::generic_insert(conn, self).await
+        conn.raw_connection()
+            .transaction_async(move |connection| async move {
+                let occurrence = diesel::insert_into(dsl::alert_occurrence)
+                    .values(self)
+                    .returning(AlertOccurrence::as_returning())
+                    .get_result_async(&connection)
+                    .await?;
+                diesel::insert_into(alert_label::table)
+                    .values(labels)
+                    .execute_async(&connection)
+                    .await?;
+                Ok::<AlertOccurrence, diesel::result::Error>(occurrence)
+            })
+            .await
+            .map_err(|error| report!(error).change_context(DatabaseError::Others))
     }
 }
 
