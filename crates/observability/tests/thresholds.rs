@@ -24,7 +24,9 @@ use observability::{
         rule_toggles::RuleTogglesInterface, thresholds::ThresholdsInterface, StorageInterface,
     },
     domain::notifier::Registry,
-    domain_models::{alerts_info, blacklist, dictionary, metadata, rule_toggles, thresholds},
+    domain_models::{
+        alert_action, alerts_info, blacklist, dictionary, metadata, rule_toggles, thresholds,
+    },
     routes::Alerts,
     settings::Database,
     state::AppState,
@@ -192,6 +194,65 @@ macro_rules! impl_unused_rule_toggles {
 
 impl_unused_rule_toggles!(MemoryStore);
 impl_unused_rule_toggles!(FailingStore);
+
+macro_rules! impl_unused_alert_actions {
+    ($store:ty) => {
+        #[async_trait::async_trait]
+        impl observability::db::alert_action::AlertActionInterface for $store {
+            async fn insert_alert_action(
+                &self,
+                _action: alert_action::AlertAction,
+            ) -> StorageResult<alert_action::AlertAction> {
+                Err(report!(DatabaseError::Others))
+            }
+
+            async fn find_alert_action(
+                &self,
+                _id: String,
+            ) -> StorageResult<alert_action::AlertAction> {
+                Err(report!(DatabaseError::Others))
+            }
+
+            async fn list_alert_actions(
+                &self,
+                _rule_id: String,
+                _status: Option<alert_action::AlertActionStatus>,
+            ) -> StorageResult<Vec<alert_action::AlertAction>> {
+                Err(report!(DatabaseError::Others))
+            }
+
+            async fn end_alert_action(
+                &self,
+                _id: String,
+                _last_modified_by: String,
+                _last_modified_at: PrimitiveDateTime,
+            ) -> StorageResult<alert_action::AlertAction> {
+                Err(report!(DatabaseError::Others))
+            }
+
+            async fn replace_alert_action(
+                &self,
+                _id: String,
+                _replacement: alert_action::AlertAction,
+            ) -> StorageResult<alert_action::AlertAction> {
+                Err(report!(DatabaseError::Others))
+            }
+
+            async fn reorder_alert_actions(
+                &self,
+                _rule_id: String,
+                _action_ids: Vec<String>,
+                _last_modified_by: String,
+                _last_modified_at: PrimitiveDateTime,
+            ) -> StorageResult<Vec<alert_action::AlertAction>> {
+                Err(report!(DatabaseError::Others))
+            }
+        }
+    };
+}
+
+impl_unused_alert_actions!(MemoryStore);
+impl_unused_alert_actions!(FailingStore);
 
 #[async_trait::async_trait]
 impl AlertsInfoInterface for FailingStore {

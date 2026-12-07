@@ -22,7 +22,9 @@ use observability::{
         rule_toggles::RuleTogglesInterface, thresholds::ThresholdsInterface, StorageInterface,
     },
     domain::notifier::Registry,
-    domain_models::{alerts_info, blacklist, dictionary, metadata, rule_toggles, thresholds},
+    domain_models::{
+        alert_action, alerts_info, blacklist, dictionary, metadata, rule_toggles, thresholds,
+    },
     routes::Alerts,
     settings::Database,
     state::AppState,
@@ -630,6 +632,55 @@ impl observability::db::alert_occurrence::AlertOccurrenceInterface for MemorySto
         _direction: observability::domain_models::alert_occurrence::CursorDirection,
         _limit: u16,
     ) -> StorageResult<observability::domain_models::alert_occurrence::AlertOccurrencePage> {
+        Err(report!(DatabaseError::Others))
+    }
+}
+
+#[async_trait::async_trait]
+impl observability::db::alert_action::AlertActionInterface for MemoryStore {
+    async fn insert_alert_action(
+        &self,
+        _action: alert_action::AlertAction,
+    ) -> StorageResult<alert_action::AlertAction> {
+        Err(report!(DatabaseError::Others))
+    }
+
+    async fn find_alert_action(&self, _id: String) -> StorageResult<alert_action::AlertAction> {
+        Err(report!(DatabaseError::Others))
+    }
+
+    async fn list_alert_actions(
+        &self,
+        _rule_id: String,
+        _status: Option<alert_action::AlertActionStatus>,
+    ) -> StorageResult<Vec<alert_action::AlertAction>> {
+        Err(report!(DatabaseError::Others))
+    }
+
+    async fn end_alert_action(
+        &self,
+        _id: String,
+        _last_modified_by: String,
+        _last_modified_at: PrimitiveDateTime,
+    ) -> StorageResult<alert_action::AlertAction> {
+        Err(report!(DatabaseError::Others))
+    }
+
+    async fn replace_alert_action(
+        &self,
+        _id: String,
+        _replacement: alert_action::AlertAction,
+    ) -> StorageResult<alert_action::AlertAction> {
+        Err(report!(DatabaseError::Others))
+    }
+
+    async fn reorder_alert_actions(
+        &self,
+        _rule_id: String,
+        _action_ids: Vec<String>,
+        _last_modified_by: String,
+        _last_modified_at: PrimitiveDateTime,
+    ) -> StorageResult<Vec<alert_action::AlertAction>> {
         Err(report!(DatabaseError::Others))
     }
 }

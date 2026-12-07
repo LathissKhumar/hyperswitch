@@ -1,0 +1,122 @@
+use diesel_models::{errors::DatabaseError, observability::alert_action as storage, StorageResult};
+use error_stack::ResultExt;
+use time::PrimitiveDateTime;
+
+use crate::{db::Store, domain_models::alert_action as domain};
+
+#[async_trait::async_trait]
+pub trait AlertActionInterface {
+    async fn insert_alert_action(
+        &self,
+        action: domain::AlertAction,
+    ) -> StorageResult<domain::AlertAction>;
+
+    async fn find_alert_action(&self, id: String) -> StorageResult<domain::AlertAction>;
+
+    async fn list_alert_actions(
+        &self,
+        rule_id: String,
+        status: Option<domain::AlertActionStatus>,
+    ) -> StorageResult<Vec<domain::AlertAction>>;
+
+    async fn end_alert_action(
+        &self,
+        id: String,
+        last_modified_by: String,
+        last_modified_at: PrimitiveDateTime,
+    ) -> StorageResult<domain::AlertAction>;
+
+    async fn replace_alert_action(
+        &self,
+        id: String,
+        replacement: domain::AlertAction,
+    ) -> StorageResult<domain::AlertAction>;
+
+    async fn reorder_alert_actions(
+        &self,
+        rule_id: String,
+        action_ids: Vec<String>,
+        last_modified_by: String,
+        last_modified_at: PrimitiveDateTime,
+    ) -> StorageResult<Vec<domain::AlertAction>>;
+}
+
+#[async_trait::async_trait]
+impl AlertActionInterface for Store {
+    async fn insert_alert_action(
+        &self,
+        action: domain::AlertAction,
+    ) -> StorageResult<domain::AlertAction> {
+        storage::AlertActionNew::try_from(action)
+            .change_context(DatabaseError::Others)?
+            .insert(&self.connection().await?)
+            .await
+            .and_then(to_domain)
+    }
+
+    async fn find_alert_action(&self, id: String) -> StorageResult<domain::AlertAction> {
+        storage::AlertAction::find_by_id(&self.connection().await?, id)
+            .await
+            .and_then(to_domain)
+    }
+
+    async fn list_alert_actions(
+        &self,
+        rule_id: String,
+        status: Option<domain::AlertActionStatus>,
+    ) -> StorageResult<Vec<domain::AlertAction>> {
+        storage::AlertAction::list_by_rule_id(&self.connection().await?, rule_id, status)
+            .await
+            .and_then(|actions| actions.into_iter().map(to_domain).collect())
+    }
+
+    async fn end_alert_action(
+        &self,
+        id: String,
+        last_modified_by: String,
+        last_modified_at: PrimitiveDateTime,
+    ) -> StorageResult<domain::AlertAction> {
+        storage::AlertAction::end(
+            &self.connection().await?,
+            id,
+            last_modified_by,
+            last_modified_at,
+        )
+        .await
+        .and_then(to_domain)
+    }
+
+    async fn replace_alert_action(
+        &self,
+        id: String,
+        replacement: domain::AlertAction,
+    ) -> StorageResult<domain::AlertAction> {
+        storage::AlertActionNew::try_from(replacement)
+            .change_context(DatabaseError::Others)?
+            .replace(id, &self.connection().await?)
+            .await
+            .and_then(to_domain)
+    }
+
+    async fn reorder_alert_actions(
+        &self,
+        rule_id: String,
+        action_ids: Vec<String>,
+        last_modified_by: String,
+        last_modified_at: PrimitiveDateTime,
+    ) -> StorageResult<Vec<domain::AlertAction>> {
+        storage::AlertAction::reorder(
+            &self.connection().await?,
+            rule_id,
+            action_ids,
+            last_modified_by,
+            last_modified_at,
+        )
+        .await
+        .and_then(|actions| actions.into_iter().map(to_domain).collect())
+    }
+}
+
+fn to_domain(row: storage::AlertAction) -> StorageResult<domain::AlertAction> {
+    domain::AlertAction::try_from(row).change_context(DatabaseError::Others)
+}
