@@ -7,9 +7,7 @@ use error_stack::{report, Report, ResultExt};
 use time::Duration;
 
 use crate::{
-    domain_models::alert_action::{
-        AlertAction, AlertActionConfig, AlertActionStatus, AlertActionUpdate, Matcher,
-    },
+    domain_models::alert_action::{AlertAction, AlertActionConfig, AlertActionStatus, Matcher},
     errors::{ObservabilityApiResult, ObservabilityError},
     state::AppState,
 };
@@ -40,23 +38,20 @@ pub async fn create_alert_action(
             .last()
             .map_or(1, |action| action.priority.saturating_add(1)),
     };
-    let now = date_time::now();
     let action = state
         .store
         .insert_alert_action(AlertAction {
             id: generate_time_ordered_id("act"),
+            version: 1,
             rule_id,
             config,
             status: AlertActionStatus::Active,
             priority,
-            created_by: actor.clone(),
-            last_modified_by: actor,
-            created_at: now,
-            last_modified_at: now,
+            created_by: actor,
+            created_at: date_time::now(),
         })
         .await
-        .change_context(ObservabilityError::InternalServerError)
-        .attach_printable("Failed to insert alert action")?;
+        .map_err(version_conflict_or_internal)?;
     Ok(build_alert_action_response(action))
 }
 
@@ -92,56 +87,41 @@ pub async fn update_alert_action(
     (id, actor, request): (String, Option<String>, api::AlertActionUpdateRequest),
 ) -> ObservabilityApiResult<api::AlertActionResponse> {
     let actor = validate_actor(actor)?;
-    let current = find_active_alert_action_by_id(&state, id).await?;
+    let current = find_current_alert_action(&state, id, request.version).await?;
     let config = AlertActionConfig::from(request.config);
     validate_config(&state, &config)?;
-    let now = date_time::now();
+    validate_same_kind(&current.config, &config)?;
     let action = state
         .store
-        .insert_alert_action_with_update_by_id_status(
-            AlertAction {
-                id: generate_time_ordered_id("act"),
-                rule_id: current.rule_id,
-                config,
-                status: AlertActionStatus::Active,
-                priority: current.priority,
-                created_by: actor.clone(),
-                last_modified_by: actor.clone(),
-                created_at: now,
-                last_modified_at: now,
-            },
-            current.id,
-            AlertActionStatus::Active,
-            AlertActionUpdate::StatusUpdate {
-                status: AlertActionStatus::Inactive,
-                last_modified_by: actor,
-                last_modified_at: now,
-            },
-        )
+        .insert_alert_action(AlertAction {
+            version: current.version.saturating_add(1),
+            config,
+            created_by: actor,
+            created_at: date_time::now(),
+            ..current
+        })
         .await
-        .map_err(not_active_or_internal)?;
+        .map_err(version_conflict_or_internal)?;
     Ok(build_alert_action_response(action))
 }
 
 pub async fn deactivate_alert_action(
     state: AppState,
-    (id, actor): (String, Option<String>),
+    (id, actor, request): (String, Option<String>, api::AlertActionDeactivateRequest),
 ) -> ObservabilityApiResult<api::AlertActionResponse> {
     let actor = validate_actor(actor)?;
-    let current = find_active_alert_action_by_id(&state, id).await?;
+    let current = find_current_alert_action(&state, id, request.version).await?;
     let action = state
         .store
-        .update_alert_action_by_id_status(
-            current.id,
-            AlertActionStatus::Active,
-            AlertActionUpdate::StatusUpdate {
-                status: AlertActionStatus::Inactive,
-                last_modified_by: actor,
-                last_modified_at: date_time::now(),
-            },
-        )
+        .insert_alert_action(AlertAction {
+            version: current.version.saturating_add(1),
+            status: AlertActionStatus::Inactive,
+            created_by: actor,
+            created_at: date_time::now(),
+            ..current
+        })
         .await
-        .map_err(not_active_or_internal)?;
+        .map_err(version_conflict_or_internal)?;
     Ok(build_alert_action_response(action))
 }
 
@@ -167,25 +147,31 @@ pub async fn update_alert_action_order(
         },
     )?;
     let now = date_time::now();
-    let updates = (1..)
-        .zip(request.action_ids)
-        .map(|(priority, id)| {
-            (
-                id,
-                AlertActionUpdate::PriorityUpdate {
+    let moved = (1..)
+        .zip(&request.action_ids)
+        .filter_map(|(priority, id)| {
+            active
+                .iter()
+                .find(|action| &action.id == id && action.priority != priority)
+                .map(|action| AlertAction {
+                    version: action.version.saturating_add(1),
                     priority,
-                    last_modified_by: actor.clone(),
-                    last_modified_at: now,
-                },
-            )
+                    created_by: actor.clone(),
+                    created_at: now,
+                    ..action.clone()
+                })
         })
-        .collect();
-    let actions = state
-        .store
-        .update_alert_actions_by_rule_id_status_ids(rule_id, AlertActionStatus::Active, updates)
-        .await
-        .map_err(not_active_or_internal)?;
-    Ok(build_alert_action_list_response(actions))
+        .collect::<Vec<_>>();
+    if !moved.is_empty() {
+        state
+            .store
+            .insert_alert_actions(moved)
+            .await
+            .map_err(version_conflict_or_internal)?;
+    }
+    Ok(build_alert_action_list_response(
+        list_active_alert_actions_by_rule_id(&state, rule_id).await?,
+    ))
 }
 
 async fn find_alert_action_by_id(
@@ -206,23 +192,46 @@ async fn find_alert_action_by_id(
         })
 }
 
-async fn find_active_alert_action_by_id(
+async fn find_current_alert_action(
     state: &AppState,
     id: String,
+    version: i32,
 ) -> ObservabilityApiResult<AlertAction> {
     let action = find_alert_action_by_id(state, id).await?;
     when(action.status != AlertActionStatus::Active, || {
         Err(report!(ObservabilityError::AlertActionNotActive))
     })?;
+    when(action.version != version, || {
+        Err(report!(ObservabilityError::AlertActionVersionConflict))
+    })?;
     Ok(action)
 }
 
-fn not_active_or_internal(error: Report<DatabaseError>) -> Report<ObservabilityError> {
-    let not_active = matches!(error.current_context(), DatabaseError::NotFound);
-    error.change_context(if not_active {
-        ObservabilityError::AlertActionNotActive
+fn version_conflict_or_internal(error: Report<DatabaseError>) -> Report<ObservabilityError> {
+    let conflict = matches!(error.current_context(), DatabaseError::UniqueViolation);
+    error.change_context(if conflict {
+        ObservabilityError::AlertActionVersionConflict
     } else {
         ObservabilityError::InternalServerError
+    })
+}
+
+fn validate_same_kind(
+    current: &AlertActionConfig,
+    config: &AlertActionConfig,
+) -> ObservabilityApiResult<()> {
+    let same = match (current, config) {
+        (AlertActionConfig::Notification(current), AlertActionConfig::Notification(config)) => {
+            current.destination == config.destination
+        }
+        (AlertActionConfig::Silence(_), AlertActionConfig::Silence(_))
+        | (AlertActionConfig::Grouping(_), AlertActionConfig::Grouping(_)) => true,
+        _ => false,
+    };
+    when(!same, || {
+        Err(report!(ObservabilityError::InvalidDataValue {
+            field_name: "config"
+        }))
     })
 }
 
@@ -360,6 +369,7 @@ fn build_alert_action_list_response(actions: Vec<AlertAction>) -> api::AlertActi
 fn build_alert_action_response(action: AlertAction) -> api::AlertActionResponse {
     api::AlertActionResponse {
         id: action.id,
+        version: action.version,
         rule_id: action.rule_id,
         config: api::AlertActionConfig::from(action.config),
         status: match action.status {
@@ -368,8 +378,6 @@ fn build_alert_action_response(action: AlertAction) -> api::AlertActionResponse 
         },
         priority: action.priority,
         created_by: action.created_by,
-        last_modified_by: action.last_modified_by,
         created_at: action.created_at,
-        last_modified_at: action.last_modified_at,
     }
 }

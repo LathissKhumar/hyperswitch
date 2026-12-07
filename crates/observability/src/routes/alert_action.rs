@@ -1,7 +1,7 @@
 use actix_web::{web, HttpRequest, HttpResponse};
 use api_models::observability::alert_action::{
-    AlertActionCreateRequest, AlertActionListConstraints, AlertActionOrderRequest,
-    AlertActionUpdateRequest,
+    AlertActionCreateRequest, AlertActionDeactivateRequest, AlertActionListConstraints,
+    AlertActionOrderRequest, AlertActionUpdateRequest,
 };
 
 use crate::{auth, core, services, state::AppState};
@@ -83,11 +83,12 @@ pub async fn alert_action_deactivate(
     state: web::Data<AppState>,
     request: HttpRequest,
     id: web::Path<String>,
+    payload: web::Json<AlertActionDeactivateRequest>,
 ) -> HttpResponse {
     services::server_wrap(
         state.get_ref().clone(),
         &request,
-        (id.into_inner(), actor(&request)),
+        (id.into_inner(), actor(&request), payload.into_inner()),
         core::alert_action::deactivate_alert_action,
         &auth::InternalApiKeyAuth,
     )

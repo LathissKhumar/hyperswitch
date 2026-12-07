@@ -65,9 +65,16 @@ pub struct AlertActionCreateRequest {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-#[serde(transparent)]
 pub struct AlertActionUpdateRequest {
+    pub version: i32,
+    #[serde(flatten)]
     pub config: AlertActionConfig,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AlertActionDeactivateRequest {
+    pub version: i32,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -79,17 +86,15 @@ pub struct AlertActionOrderRequest {
 #[derive(Clone, Debug, Serialize)]
 pub struct AlertActionResponse {
     pub id: String,
+    pub version: i32,
     pub rule_id: String,
     #[serde(flatten)]
     pub config: AlertActionConfig,
     pub status: AlertActionStatus,
     pub priority: i32,
     pub created_by: String,
-    pub last_modified_by: String,
     #[serde(with = "common_utils::custom_serde::iso8601")]
     pub created_at: PrimitiveDateTime,
-    #[serde(with = "common_utils::custom_serde::iso8601")]
-    pub last_modified_at: PrimitiveDateTime,
 }
 
 #[derive(Clone, Debug, Serialize)]
