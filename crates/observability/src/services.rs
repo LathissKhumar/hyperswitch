@@ -14,7 +14,7 @@ use std::{fmt::Debug, future::Future};
 
 use actix_web::{FromRequest, HttpRequest, HttpResponse, ResponseError};
 use common_utils::errors::ErrorSwitch;
-use router_env::{instrument, tracing, RequestId};
+use router_env::{instrument, RequestId};
 use serde::Serialize;
 
 use crate::{
@@ -49,7 +49,7 @@ where
         .unwrap_or_default();
     let path = request.path().to_owned();
 
-    if let Err(error) = auth.authenticate(request.headers(), &state) {
+    if let Err(error) = auth.authenticate(request.headers(), &state).await {
         // The rejection is logged with enough to find the caller and nothing that would help an
         // attacker: never the supplied key, and never its length.
         logger::warn!(

@@ -18,13 +18,14 @@ use crate::{
     errors::types::{ApiError, ApiErrorResponse},
     logger,
     routes::{
-        alert_action, alert_occurrence, alerts_info, blacklist, dictionary, evaluator,
+        alert_action, alert_occurrence, alert_rules, alerts_info, blacklist, dictionary, evaluator,
         health_check, lifecycle_events, metadata, notify, rule_toggles, thresholds,
     },
     state::AppState,
 };
 
-/// The service's routes, all of them behind the internal API key.
+/// The service's routes, all of them behind the internal API key except the alert rule routes,
+/// which take a dashboard user's JWT.
 pub struct Alerts;
 
 impl Alerts {
@@ -112,6 +113,17 @@ impl Alerts {
                 web::resource("/rule_toggles/{rule_id}").route(web::put().to(rule_toggles::set)),
             )
             .service(
+                web::resource("/rules")
+                    .route(web::get().to(alert_rules::list))
+                    .route(web::post().to(alert_rules::create)),
+            )
+            .service(
+                web::resource("/rules/{id}")
+                    .route(web::get().to(alert_rules::get))
+                    .route(web::put().to(alert_rules::update))
+                    .route(web::delete().to(alert_rules::delete)),
+            )
+            .service(
                 web::resource("/thresholds")
                     .route(web::get().to(thresholds::list))
                     .route(web::post().to(thresholds::upsert))
@@ -126,22 +138,27 @@ impl Alerts {
                     .route(web::get().to(alert_occurrence::alert_occurrence_retrieve)),
             )
             .service(
-                web::resource("/rules/{rule_id}/actions")
-                    .route(web::post().to(alert_action::alert_action_create))
-                    .route(web::get().to(alert_action::alert_action_list)),
-            )
-            .service(
-                web::resource("/rules/{rule_id}/actions/order")
-                    .route(web::put().to(alert_action::alert_action_order_update)),
-            )
-            .service(
-                web::resource("/actions/{id}")
-                    .route(web::get().to(alert_action::alert_action_retrieve))
-                    .route(web::put().to(alert_action::alert_action_update)),
-            )
-            .service(
-                web::resource("/actions/{id}/deactivate")
-                    .route(web::post().to(alert_action::alert_action_deactivate)),
+                web::scope("/actions")
+                    .service(
+                        web::resource("").route(web::post().to(alert_action::alert_action_create)),
+                    )
+                    .service(
+                        web::resource("/list")
+                            .route(web::get().to(alert_action::alert_action_list)),
+                    )
+                    .service(
+                        web::resource("/reorder")
+                            .route(web::post().to(alert_action::alert_action_reorder)),
+                    )
+                    .service(
+                        web::resource("/{action_id}")
+                            .route(web::get().to(alert_action::alert_action_retrieve))
+                            .route(web::post().to(alert_action::alert_action_update)),
+                    )
+                    .service(
+                        web::resource("/{action_id}/deactivate")
+                            .route(web::post().to(alert_action::alert_action_deactivate)),
+                    ),
             )
             .service(
                 web::scope("/alerts_manager")

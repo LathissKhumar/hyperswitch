@@ -1,3 +1,4 @@
+pub use common_enums::AlertActionStatus;
 use common_types::alert_actions::AlertActionConfig;
 use diesel::{Identifiable, Insertable, Queryable, Selectable};
 use time::PrimitiveDateTime;
@@ -30,25 +31,6 @@ pub struct AlertAction {
     pub priority: i32,
     pub created_by: String,
     pub created_at: PrimitiveDateTime,
-}
-
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    Eq,
-    serde::Serialize,
-    serde::Deserialize,
-    strum::Display,
-    strum::EnumString,
-)]
-#[router_derive::diesel_enum(storage_type = "text")]
-#[serde(rename_all = "snake_case")]
-#[strum(serialize_all = "snake_case")]
-pub enum AlertActionStatus {
-    Active,
-    Inactive,
 }
 
 #[derive(

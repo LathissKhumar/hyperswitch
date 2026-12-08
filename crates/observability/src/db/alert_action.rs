@@ -12,15 +12,14 @@ pub trait AlertActionInterface {
         action: domain::AlertAction,
     ) -> StorageResult<domain::AlertAction>;
 
-    async fn insert_alert_actions(&self, actions: Vec<domain::AlertAction>) -> StorageResult<()>;
-
     async fn find_alert_action_by_id(&self, id: String) -> StorageResult<domain::AlertAction>;
 
-    async fn list_alert_actions_by_rule_id(
+    async fn list_alert_actions(&self) -> StorageResult<Vec<domain::AlertAction>>;
+
+    async fn update_alert_action_priorities(
         &self,
-        rule_id: String,
-        status: Option<domain::AlertActionStatus>,
-    ) -> StorageResult<Vec<domain::AlertAction>>;
+        priorities: Vec<(String, i32)>,
+    ) -> StorageResult<()>;
 
     async fn insert_alert_action_data(
         &self,
@@ -53,31 +52,23 @@ impl AlertActionInterface for Store {
             .map(domain::AlertAction::from)
     }
 
-    async fn insert_alert_actions(&self, actions: Vec<domain::AlertAction>) -> StorageResult<()> {
-        storage::AlertActionNew::batch_insert(
-            actions
-                .into_iter()
-                .map(storage::AlertActionNew::from)
-                .collect(),
-            &self.connection().await?,
-        )
-        .await
-    }
-
     async fn find_alert_action_by_id(&self, id: String) -> StorageResult<domain::AlertAction> {
         storage::AlertAction::find_by_id(&self.connection().await?, id)
             .await
             .map(domain::AlertAction::from)
     }
 
-    async fn list_alert_actions_by_rule_id(
-        &self,
-        rule_id: String,
-        status: Option<domain::AlertActionStatus>,
-    ) -> StorageResult<Vec<domain::AlertAction>> {
-        storage::AlertAction::list_by_rule_id(&self.connection().await?, rule_id, status)
+    async fn list_alert_actions(&self) -> StorageResult<Vec<domain::AlertAction>> {
+        storage::AlertAction::list(&self.connection().await?)
             .await
             .map(|actions| actions.into_iter().map(domain::AlertAction::from).collect())
+    }
+
+    async fn update_alert_action_priorities(
+        &self,
+        priorities: Vec<(String, i32)>,
+    ) -> StorageResult<()> {
+        storage::AlertAction::update_priorities(&self.connection().await?, priorities).await
     }
 
     async fn insert_alert_action_data(
