@@ -64,8 +64,7 @@ pub(super) async fn apply_alert_actions(
                 AlertActionConfig::Silence(config) => apply_silence(flow, action, config, now),
                 AlertActionConfig::Grouping(config) => apply_grouping(state, flow, config).await,
                 AlertActionConfig::Notification(config) => {
-                    apply_notification(state, flow, actions, action, config, notification, now)
-                        .await
+                    apply_notification(state, flow, action, config, notification, now).await
                 }
             };
         }
@@ -74,8 +73,7 @@ pub(super) async fn apply_alert_actions(
 
 fn labels_match(matchers: &[Matcher], labels: &BTreeMap<String, String>) -> bool {
     matchers.iter().all(|matcher| {
-        (labels.get(matcher.key.as_ref()) == Some(&matcher.value))
-            == (matcher.op == MatchOperator::Eq)
+        (labels.get(&matcher.key) == Some(&matcher.value)) == (matcher.op == MatchOperator::Eq)
     })
 }
 
@@ -108,7 +106,7 @@ async fn apply_grouping<'a>(
         .map(|key| {
             flow.occurrence
                 .labels
-                .get(key.as_ref())
+                .get(key)
                 .map(|value| (key.clone(), value.clone()))
         })
         .collect::<Option<Vec<_>>>()
@@ -136,7 +134,6 @@ async fn apply_grouping<'a>(
 async fn apply_notification<'a>(
     state: &AppState,
     flow: ActionFlow<'a>,
-    actions: &[AlertAction],
     action: &AlertAction,
     config: &NotificationConfig,
     notification: &Notification,
@@ -144,18 +141,11 @@ async fn apply_notification<'a>(
 ) -> ActionFlow<'a> {
     let thread_id = match &flow.context.previous_occurrence_id {
         Some(previous) => {
-            let action_ids = actions
-                .iter()
-                .filter(|other| {
-                    matches!(&other.config, AlertActionConfig::Notification(other) if other.destination == config.destination)
-                })
-                .map(|other| other.id.clone())
-                .collect();
             match state
                 .store
-                .find_alert_action_data_by_occurrence_id_action_ids_optional(
+                .find_alert_action_data_by_occurrence_id_action_id_optional(
                     previous.clone(),
-                    action_ids,
+                    action.id.clone(),
                 )
                 .await
             {
@@ -232,6 +222,7 @@ async fn apply_notification<'a>(
         .insert_alert_action_data(AlertActionData {
             occurrence_id: flow.occurrence.id.clone(),
             action_id: action.id.clone(),
+            action_version: action.version,
             metadata,
             created_at: now,
             last_modified_at: now,
@@ -248,14 +239,11 @@ mod tests {
     use time::macros::datetime;
 
     use super::*;
-    use crate::domain_models::{
-        alert_action::LabelKey,
-        alert_occurrence::{AlertOccurrenceData, AlertOccurrenceDataV1},
-    };
+    use crate::domain_models::alert_occurrence::{AlertOccurrenceData, AlertOccurrenceDataV1};
 
     fn matcher(key: &str, op: MatchOperator, value: &str) -> Matcher {
         Matcher {
-            key: LabelKey::try_from(key.to_owned()).unwrap(),
+            key: key.to_owned(),
             op,
             value: value.to_owned(),
         }
@@ -322,14 +310,13 @@ mod tests {
         };
         let action = AlertAction {
             id: "act_silence".to_owned(),
+            version: 1,
             rule_id: "rule".to_owned(),
             config: AlertActionConfig::Silence(config.clone()),
             status: AlertActionStatus::Active,
             priority: 1,
             created_by: "tester".to_owned(),
-            last_modified_by: "tester".to_owned(),
             created_at: datetime!(2026-12-07 09:00:00),
-            last_modified_at: datetime!(2026-12-07 09:00:00),
         };
         let silenced_at = |now| {
             let flow = ActionFlow {

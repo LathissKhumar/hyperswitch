@@ -1,5 +1,4 @@
 use async_bb8_diesel::AsyncRunQueryDsl;
-use common_types::alert_rules::LabelKey;
 use diesel::prelude::*;
 use error_stack::report;
 
@@ -17,7 +16,7 @@ impl AlertLabel {
         conn: &DatabaseConnectionWithContext<'_>,
         rule_id: String,
         occurrence_id: String,
-        labels: Vec<(LabelKey, String)>,
+        labels: Vec<(String, String)>,
     ) -> StorageResult<Option<String>> {
         let mut labels = labels.into_iter();
         let Some((key, value)) = labels.next() else {
@@ -27,7 +26,7 @@ impl AlertLabel {
             dsl::alert_label
                 .select(dsl::occurrence_id)
                 .filter(dsl::rule_id.eq(rule_id.clone()))
-                .filter(dsl::key.eq(String::from(key)))
+                .filter(dsl::key.eq(key))
                 .filter(dsl::value.eq(value))
                 .filter(dsl::occurrence_id.lt(occurrence_id)),
         );
@@ -38,7 +37,7 @@ impl AlertLabel {
                     grouped
                         .select(grouped.field(dsl::occurrence_id))
                         .filter(grouped.field(dsl::rule_id).eq(rule_id.clone()))
-                        .filter(grouped.field(dsl::key).eq(String::from(key)))
+                        .filter(grouped.field(dsl::key).eq(key))
                         .filter(grouped.field(dsl::value).eq(value)),
                 ),
             );
