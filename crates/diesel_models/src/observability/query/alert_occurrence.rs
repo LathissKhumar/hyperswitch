@@ -1,4 +1,3 @@
-use async_bb8_diesel::{AsyncConnection, AsyncRunQueryDsl};
 use diesel::{associations::HasTable, prelude::*};
 use error_stack::report;
 
@@ -10,9 +9,12 @@ use crate::{
             AlertOccurrence, AlertOccurrenceCursor, AlertOccurrenceNew, AlertOccurrencePage,
             CursorDirection,
         },
-        schema::{alert_label, alert_occurrence::dsl},
+        schema::{
+            alert_label,
+            alert_occurrence::{self, dsl},
+        },
     },
-    query::generics,
+    query::generics::{self, db_metrics::DatabaseOperation},
     DatabaseConnectionWithContext, StorageResult,
 };
 
@@ -22,21 +24,24 @@ impl AlertOccurrenceNew {
         labels: Vec<AlertLabelNew>,
         conn: &DatabaseConnectionWithContext<'_>,
     ) -> StorageResult<AlertOccurrence> {
-        conn.raw_connection()
-            .transaction_async(move |connection| async move {
-                let occurrence = diesel::insert_into(dsl::alert_occurrence)
-                    .values(self)
-                    .returning(AlertOccurrence::as_returning())
-                    .get_result_async(&connection)
-                    .await?;
-                diesel::insert_into(alert_label::table)
-                    .values(labels)
-                    .execute_async(&connection)
-                    .await?;
-                Ok::<AlertOccurrence, diesel::result::Error>(occurrence)
-            })
-            .await
-            .map_err(|error| report!(error).change_context(DatabaseError::Others))
+        conn.transaction_async(move |conn| async move {
+            let occurrence = conn
+                .track_get_result::<alert_occurrence::table, _, _>(
+                    DatabaseOperation::Insert,
+                    diesel::insert_into(dsl::alert_occurrence)
+                        .values(self)
+                        .returning(AlertOccurrence::as_returning()),
+                )
+                .await?;
+            conn.track_execute::<alert_label::table, _>(
+                DatabaseOperation::Insert,
+                diesel::insert_into(alert_label::table).values(labels),
+            )
+            .await?;
+            Ok::<AlertOccurrence, diesel::result::Error>(occurrence)
+        })
+        .await
+        .map_err(|error| report!(error).change_context(DatabaseError::Others))
     }
 }
 
