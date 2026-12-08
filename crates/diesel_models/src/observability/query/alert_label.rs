@@ -1,4 +1,3 @@
-use async_bb8_diesel::AsyncRunQueryDsl;
 use diesel::prelude::*;
 use error_stack::report;
 
@@ -8,6 +7,7 @@ use crate::{
         alert_label::AlertLabel,
         schema::alert_label::{self, dsl},
     },
+    query::generics::db_metrics::DatabaseOperation,
     DatabaseConnectionWithContext, StorageResult,
 };
 
@@ -42,11 +42,12 @@ impl AlertLabel {
                 ),
             );
         }
-        query
-            .order(dsl::occurrence_id.desc())
-            .first_async(conn.raw_connection())
-            .await
-            .optional()
-            .map_err(|error| report!(error).change_context(DatabaseError::Others))
+        conn.track_first::<alert_label::table, _, _>(
+            DatabaseOperation::FindOne,
+            query.order(dsl::occurrence_id.desc()),
+        )
+        .await
+        .optional()
+        .map_err(|error| report!(error).change_context(DatabaseError::Others))
     }
 }
