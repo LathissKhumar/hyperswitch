@@ -1,4 +1,5 @@
-use async_bb8_diesel::AsyncRunQueryDsl;
+use async_bb8_diesel::{AsyncConnection, AsyncRunQueryDsl};
+use common_utils::errors::ReportSwitchExt;
 use diesel::prelude::*;
 use error_stack::report;
 
@@ -46,5 +47,24 @@ impl AlertAction {
             .load_async(conn.raw_connection())
             .await
             .map_err(|error| report!(error).change_context(DatabaseError::Others))
+    }
+
+    pub async fn update_priorities(
+        conn: &DatabaseConnectionWithContext<'_>,
+        priorities: Vec<(String, i32)>,
+    ) -> StorageResult<()> {
+        conn.raw_connection()
+            .transaction_async(move |connection| async move {
+                for (id, priority) in priorities {
+                    diesel::update(dsl::alert_action.filter(dsl::id.eq(id)))
+                        .set(dsl::priority.eq(priority))
+                        .execute_async(&connection)
+                        .await?;
+                }
+                Ok::<(), diesel::result::Error>(())
+            })
+            .await
+            .map_err(|error| report!(error))
+            .switch()
     }
 }

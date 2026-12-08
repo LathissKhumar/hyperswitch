@@ -213,6 +213,13 @@ macro_rules! impl_unused_alert_actions {
                 Err(report!(DatabaseError::Others))
             }
 
+            async fn update_alert_action_priorities(
+                &self,
+                _priorities: Vec<(String, i32)>,
+            ) -> StorageResult<()> {
+                Err(report!(DatabaseError::Others))
+            }
+
             async fn list_alert_actions(&self) -> StorageResult<Vec<alert_action::AlertAction>> {
                 Err(report!(DatabaseError::Others))
             }
