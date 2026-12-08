@@ -283,7 +283,10 @@ macro_rules! impl_unused_alert_actions {
                 Err(report!(DatabaseError::Others))
             }
 
-            async fn list_alert_actions(&self) -> StorageResult<Vec<alert_action::AlertAction>> {
+            async fn list_alert_actions(
+                &self,
+                _params: alert_action::AlertActionListParams,
+            ) -> StorageResult<Vec<alert_action::AlertAction>> {
                 Err(report!(DatabaseError::Others))
             }
 

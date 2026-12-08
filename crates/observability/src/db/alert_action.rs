@@ -14,7 +14,10 @@ pub trait AlertActionInterface {
 
     async fn find_alert_action_by_id(&self, id: String) -> StorageResult<domain::AlertAction>;
 
-    async fn list_alert_actions(&self) -> StorageResult<Vec<domain::AlertAction>>;
+    async fn list_alert_actions(
+        &self,
+        params: domain::AlertActionListParams,
+    ) -> StorageResult<Vec<domain::AlertAction>>;
 
     async fn update_alert_action_priorities(
         &self,
@@ -51,8 +54,11 @@ impl AlertActionInterface for Store {
             .map(domain::AlertAction::from)
     }
 
-    async fn list_alert_actions(&self) -> StorageResult<Vec<domain::AlertAction>> {
-        storage::AlertAction::list(&self.connection().await?)
+    async fn list_alert_actions(
+        &self,
+        params: domain::AlertActionListParams,
+    ) -> StorageResult<Vec<domain::AlertAction>> {
+        storage::AlertAction::list(&self.connection().await?, params.rule_id)
             .await
             .map(|actions| actions.into_iter().map(domain::AlertAction::from).collect())
     }

@@ -1226,6 +1226,7 @@ impl observability::db::alert_action::AlertActionInterface for MemoryStore {
 
     async fn list_alert_actions(
         &self,
+        _params: observability::domain_models::alert_action::AlertActionListParams,
     ) -> StorageResult<Vec<observability::domain_models::alert_action::AlertAction>> {
         Err(report!(DatabaseError::Others))
     }
