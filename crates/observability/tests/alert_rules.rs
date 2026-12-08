@@ -1173,3 +1173,75 @@ fn config_rules_are_not_read_when_rules_come_from_the_database() {
         assert_eq!(*queried.lock().unwrap(), ["from-table"]);
     });
 }
+
+#[async_trait::async_trait]
+impl observability::db::alert_occurrence::AlertOccurrenceInterface for MemoryStore {
+    async fn insert_alert_occurrence(
+        &self,
+        occurrence: observability::domain_models::alert_occurrence::AlertOccurrence,
+    ) -> StorageResult<observability::domain_models::alert_occurrence::AlertOccurrence> {
+        Ok(occurrence)
+    }
+
+    async fn find_alert_occurrence(
+        &self,
+        _id: String,
+    ) -> StorageResult<observability::domain_models::alert_occurrence::AlertOccurrence> {
+        Err(report!(DatabaseError::Others))
+    }
+
+    async fn list_alert_occurrences(
+        &self,
+        _rule_id: Option<String>,
+        _cursor: Option<observability::domain_models::alert_occurrence::AlertOccurrenceCursor>,
+        _direction: observability::domain_models::alert_occurrence::CursorDirection,
+        _limit: u16,
+    ) -> StorageResult<observability::domain_models::alert_occurrence::AlertOccurrencePage> {
+        Err(report!(DatabaseError::Others))
+    }
+}
+
+#[async_trait::async_trait]
+impl observability::db::alert_action::AlertActionInterface for MemoryStore {
+    async fn insert_alert_action(
+        &self,
+        _action: observability::domain_models::alert_action::AlertAction,
+    ) -> StorageResult<observability::domain_models::alert_action::AlertAction> {
+        Err(report!(DatabaseError::Others))
+    }
+
+    async fn find_alert_action_by_id(
+        &self,
+        _id: String,
+    ) -> StorageResult<observability::domain_models::alert_action::AlertAction> {
+        Err(report!(DatabaseError::Others))
+    }
+
+    async fn update_alert_action_priorities(
+        &self,
+        _priorities: Vec<(String, i32)>,
+    ) -> StorageResult<()> {
+        Err(report!(DatabaseError::Others))
+    }
+
+    async fn list_alert_actions(
+        &self,
+    ) -> StorageResult<Vec<observability::domain_models::alert_action::AlertAction>> {
+        Err(report!(DatabaseError::Others))
+    }
+
+    async fn insert_alert_action_data(
+        &self,
+        _data: observability::domain_models::alert_action::AlertActionData,
+    ) -> StorageResult<observability::domain_models::alert_action::AlertActionData> {
+        Err(report!(DatabaseError::Others))
+    }
+
+    async fn find_alert_action_data_by_occurrence_id_action_id_optional(
+        &self,
+        _occurrence_id: String,
+        _action_id: String,
+    ) -> StorageResult<Option<observability::domain_models::alert_action::AlertActionData>> {
+        Err(report!(DatabaseError::Others))
+    }
+}
