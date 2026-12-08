@@ -1,60 +1,12 @@
-use common_types::alert_actions::{self, GroupingConfig, NotificationConfig, SilenceConfig};
+use common_types::alert_actions::AlertActionConfig;
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(
-    tag = "type",
-    content = "config",
-    rename_all = "snake_case",
-    deny_unknown_fields
-)]
-pub enum AlertActionConfig {
-    Notification(NotificationConfig),
-    Silence(SilenceConfig),
-    Grouping(GroupingConfig),
-}
-
-impl From<AlertActionConfig> for alert_actions::AlertActionConfig {
-    fn from(config: AlertActionConfig) -> Self {
-        match config {
-            AlertActionConfig::Notification(config) => Self::Notification(config),
-            AlertActionConfig::Silence(config) => Self::Silence(config),
-            AlertActionConfig::Grouping(config) => Self::Grouping(config),
-        }
-    }
-}
-
-impl From<alert_actions::AlertActionConfig> for AlertActionConfig {
-    fn from(config: alert_actions::AlertActionConfig) -> Self {
-        match config {
-            alert_actions::AlertActionConfig::Notification(config) => Self::Notification(config),
-            alert_actions::AlertActionConfig::Silence(config) => Self::Silence(config),
-            alert_actions::AlertActionConfig::Grouping(config) => Self::Grouping(config),
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AlertActionStatus {
     Active,
     Inactive,
-}
-
-#[derive(Clone, Copy, Debug, Default, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AlertActionStatusFilter {
-    #[default]
-    Active,
-    All,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AlertActionListConstraints {
-    #[serde(default)]
-    pub status: AlertActionStatusFilter,
 }
 
 #[derive(Clone, Debug, Deserialize)]

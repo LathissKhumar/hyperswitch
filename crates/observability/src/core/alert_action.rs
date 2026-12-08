@@ -4,6 +4,7 @@ use api_models::observability::alert_action as api;
 use common_utils::{date_time, fp_utils::when, generate_time_ordered_id};
 use diesel_models::errors::DatabaseError;
 use error_stack::{report, Report, ResultExt};
+use futures::future::try_join_all;
 use time::Duration;
 
 use crate::{
@@ -22,7 +23,7 @@ pub async fn create_alert_action(
 ) -> ObservabilityApiResult<api::AlertActionResponse> {
     let actor = validate_actor(actor)?;
     validate_rule_id(&state, &rule_id)?;
-    let config = AlertActionConfig::from(request.config);
+    let config = request.config;
     validate_config(&state, &config)?;
     let priority = match request.priority {
         Some(priority) => {
@@ -57,16 +58,11 @@ pub async fn create_alert_action(
 
 pub async fn list_alert_actions(
     state: AppState,
-    (rule_id, query): (String, api::AlertActionListConstraints),
+    _: (),
 ) -> ObservabilityApiResult<api::AlertActionListResponse> {
-    validate_rule_id(&state, &rule_id)?;
-    let status = match query.status {
-        api::AlertActionStatusFilter::Active => Some(AlertActionStatus::Active),
-        api::AlertActionStatusFilter::All => None,
-    };
     let actions = state
         .store
-        .list_alert_actions_by_rule_id(rule_id, status)
+        .list_alert_actions()
         .await
         .change_context(ObservabilityError::InternalServerError)
         .attach_printable("Failed to list alert actions")?;
@@ -88,7 +84,7 @@ pub async fn update_alert_action(
 ) -> ObservabilityApiResult<api::AlertActionResponse> {
     let actor = validate_actor(actor)?;
     let current = find_current_alert_action(&state, id, request.version).await?;
-    let config = AlertActionConfig::from(request.config);
+    let config = request.config;
     validate_config(&state, &config)?;
     validate_same_kind(&current.config, &config)?;
     let action = state
@@ -162,13 +158,13 @@ pub async fn update_alert_action_order(
                 })
         })
         .collect::<Vec<_>>();
-    if !moved.is_empty() {
-        state
-            .store
-            .insert_alert_actions(moved)
-            .await
-            .map_err(version_conflict_or_internal)?;
-    }
+    try_join_all(
+        moved
+            .into_iter()
+            .map(|action| state.store.insert_alert_action(action)),
+    )
+    .await
+    .map_err(version_conflict_or_internal)?;
     Ok(build_alert_action_list_response(
         list_active_alert_actions_by_rule_id(&state, rule_id).await?,
     ))
@@ -239,12 +235,27 @@ async fn list_active_alert_actions_by_rule_id(
     state: &AppState,
     rule_id: String,
 ) -> ObservabilityApiResult<Vec<AlertAction>> {
-    state
+    list_alert_actions_of_rule(state, &rule_id, Some(AlertActionStatus::Active)).await
+}
+
+async fn list_alert_actions_of_rule(
+    state: &AppState,
+    rule_id: &str,
+    status: Option<AlertActionStatus>,
+) -> ObservabilityApiResult<Vec<AlertAction>> {
+    let mut actions: Vec<AlertAction> = state
         .store
-        .list_alert_actions_by_rule_id(rule_id, Some(AlertActionStatus::Active))
+        .list_alert_actions()
         .await
         .change_context(ObservabilityError::InternalServerError)
-        .attach_printable("Failed to list alert actions")
+        .attach_printable("Failed to list alert actions")?
+        .into_iter()
+        .filter(|action| {
+            action.rule_id == rule_id && status.is_none_or(|status| action.status == status)
+        })
+        .collect();
+    actions.sort_by(|left, right| (left.priority, &left.id).cmp(&(right.priority, &right.id)));
+    Ok(actions)
 }
 
 fn validate_actor(actor: Option<String>) -> ObservabilityApiResult<String> {
@@ -371,7 +382,7 @@ fn build_alert_action_response(action: AlertAction) -> api::AlertActionResponse 
         id: action.id,
         version: action.version,
         rule_id: action.rule_id,
-        config: api::AlertActionConfig::from(action.config),
+        config: action.config,
         status: match action.status {
             AlertActionStatus::Active => api::AlertActionStatus::Active,
             AlertActionStatus::Inactive => api::AlertActionStatus::Inactive,

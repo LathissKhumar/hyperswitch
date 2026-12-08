@@ -127,8 +127,10 @@ impl Alerts {
             )
             .service(
                 web::resource("/rules/{rule_id}/actions")
-                    .route(web::post().to(alert_action::alert_action_create))
-                    .route(web::get().to(alert_action::alert_action_list)),
+                    .route(web::post().to(alert_action::alert_action_create)),
+            )
+            .service(
+                web::resource("/actions").route(web::get().to(alert_action::alert_action_list)),
             )
             .service(
                 web::resource("/rules/{rule_id}/actions/order")

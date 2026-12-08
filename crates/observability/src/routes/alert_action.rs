@@ -1,7 +1,7 @@
 use actix_web::{web, HttpRequest, HttpResponse};
 use api_models::observability::alert_action::{
-    AlertActionCreateRequest, AlertActionDeactivateRequest, AlertActionListConstraints,
-    AlertActionOrderRequest, AlertActionUpdateRequest,
+    AlertActionCreateRequest, AlertActionDeactivateRequest, AlertActionOrderRequest,
+    AlertActionUpdateRequest,
 };
 
 use crate::{auth, core, services, state::AppState};
@@ -32,16 +32,11 @@ pub async fn alert_action_create(
     .await
 }
 
-pub async fn alert_action_list(
-    state: web::Data<AppState>,
-    request: HttpRequest,
-    rule_id: web::Path<String>,
-    query: web::Query<AlertActionListConstraints>,
-) -> HttpResponse {
+pub async fn alert_action_list(state: web::Data<AppState>, request: HttpRequest) -> HttpResponse {
     services::server_wrap(
         state.get_ref().clone(),
         &request,
-        (rule_id.into_inner(), query.into_inner()),
+        (),
         core::alert_action::list_alert_actions,
         &auth::InternalApiKeyAuth,
     )
