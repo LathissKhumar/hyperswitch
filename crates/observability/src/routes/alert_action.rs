@@ -6,29 +6,23 @@ use api_models::observability::alert_action::{
 
 use crate::{auth, core, services, state::AppState};
 
-const X_ACTOR: &str = "X-Actor";
-
-fn actor(request: &HttpRequest) -> Option<String> {
-    request
-        .headers()
-        .get(X_ACTOR)
-        .and_then(|value| value.to_str().ok())
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned)
-}
+const READ_PERMISSION: &str = "MerchantAlertRead";
+const WRITE_PERMISSION: &str = "MerchantAlertWrite";
 
 pub async fn alert_action_create(
     state: web::Data<AppState>,
     request: HttpRequest,
     payload: web::Json<AlertActionCreateRequest>,
 ) -> HttpResponse {
-    let actor = actor(&request);
+    let user_id = auth::get_user_id_from_jwt(request.headers()).unwrap_or_default();
     services::server_wrap(
         state.get_ref().clone(),
         &request,
         payload.into_inner(),
-        |state, payload| core::alert_action::create_alert_action(state, actor, payload),
-        &auth::InternalApiKeyAuth,
+        |state, payload| core::alert_action::create_alert_action(state, user_id, payload),
+        &auth::JwtAuth {
+            permission: WRITE_PERMISSION,
+        },
     )
     .await
 }
@@ -39,7 +33,9 @@ pub async fn alert_action_list(state: web::Data<AppState>, request: HttpRequest)
         &request,
         (),
         |state, _| core::alert_action::list_alert_actions(state),
-        &auth::InternalApiKeyAuth,
+        &auth::JwtAuth {
+            permission: READ_PERMISSION,
+        },
     )
     .await
 }
@@ -54,7 +50,9 @@ pub async fn alert_action_retrieve(
         &request,
         action_id.into_inner(),
         |state, action_id| core::alert_action::retrieve_alert_action(state, action_id),
-        &auth::InternalApiKeyAuth,
+        &auth::JwtAuth {
+            permission: READ_PERMISSION,
+        },
     )
     .await
 }
@@ -65,14 +63,18 @@ pub async fn alert_action_update(
     action_id: web::Path<String>,
     payload: web::Json<AlertActionUpdateRequest>,
 ) -> HttpResponse {
-    let actor = actor(&request);
+    let user_id = auth::get_user_id_from_jwt(request.headers()).unwrap_or_default();
     let action_id = action_id.into_inner();
     services::server_wrap(
         state.get_ref().clone(),
         &request,
         payload.into_inner(),
-        |state, payload| core::alert_action::update_alert_action(state, actor, action_id, payload),
-        &auth::InternalApiKeyAuth,
+        |state, payload| {
+            core::alert_action::update_alert_action(state, user_id, action_id, payload)
+        },
+        &auth::JwtAuth {
+            permission: WRITE_PERMISSION,
+        },
     )
     .await
 }
@@ -83,16 +85,18 @@ pub async fn alert_action_deactivate(
     action_id: web::Path<String>,
     payload: web::Json<AlertActionDeactivateRequest>,
 ) -> HttpResponse {
-    let actor = actor(&request);
+    let user_id = auth::get_user_id_from_jwt(request.headers()).unwrap_or_default();
     let action_id = action_id.into_inner();
     services::server_wrap(
         state.get_ref().clone(),
         &request,
         payload.into_inner(),
         |state, payload| {
-            core::alert_action::deactivate_alert_action(state, actor, action_id, payload)
+            core::alert_action::deactivate_alert_action(state, user_id, action_id, payload)
         },
-        &auth::InternalApiKeyAuth,
+        &auth::JwtAuth {
+            permission: WRITE_PERMISSION,
+        },
     )
     .await
 }
@@ -107,7 +111,9 @@ pub async fn alert_action_reorder(
         &request,
         payload.into_inner(),
         |state, payload| core::alert_action::reorder_alert_actions(state, payload),
-        &auth::InternalApiKeyAuth,
+        &auth::JwtAuth {
+            permission: WRITE_PERMISSION,
+        },
     )
     .await
 }

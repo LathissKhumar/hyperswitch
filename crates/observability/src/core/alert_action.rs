@@ -13,12 +13,9 @@ use crate::{
 
 pub async fn create_alert_action(
     state: AppState,
-    actor: Option<String>,
+    user_id: String,
     request: api::AlertActionCreateRequest,
 ) -> ObservabilityApiResult<api::AlertActionResponse> {
-    let actor = actor.ok_or(report!(ObservabilityError::MissingRequiredField {
-        field_name: "X-Actor"
-    }))?;
     validate_destination(&state, &request.config)?;
     let priority = match request.priority {
         Some(priority) => priority,
@@ -36,7 +33,7 @@ pub async fn create_alert_action(
             config: request.config,
             status: AlertActionStatus::Active,
             priority,
-            created_by: actor,
+            created_by: user_id,
             created_at: date_time::now(),
         })
         .await
@@ -67,13 +64,10 @@ pub async fn retrieve_alert_action(
 
 pub async fn update_alert_action(
     state: AppState,
-    actor: Option<String>,
+    user_id: String,
     action_id: String,
     request: api::AlertActionUpdateRequest,
 ) -> ObservabilityApiResult<api::AlertActionResponse> {
-    let actor = actor.ok_or(report!(ObservabilityError::MissingRequiredField {
-        field_name: "X-Actor"
-    }))?;
     let current = find_alert_action_by_id(&state, action_id).await?;
     validate_destination(&state, &request.config)?;
     let same_kind = match (&current.config, &request.config) {
@@ -94,7 +88,7 @@ pub async fn update_alert_action(
         .insert_alert_action(AlertAction {
             version: request.version.saturating_add(1),
             config: request.config,
-            created_by: actor,
+            created_by: user_id,
             created_at: date_time::now(),
             ..current
         })
@@ -105,20 +99,17 @@ pub async fn update_alert_action(
 
 pub async fn deactivate_alert_action(
     state: AppState,
-    actor: Option<String>,
+    user_id: String,
     action_id: String,
     request: api::AlertActionDeactivateRequest,
 ) -> ObservabilityApiResult<api::AlertActionResponse> {
-    let actor = actor.ok_or(report!(ObservabilityError::MissingRequiredField {
-        field_name: "X-Actor"
-    }))?;
     let current = find_alert_action_by_id(&state, action_id).await?;
     let action = state
         .store
         .insert_alert_action(AlertAction {
             version: request.version.saturating_add(1),
             status: AlertActionStatus::Inactive,
-            created_by: actor,
+            created_by: user_id,
             created_at: date_time::now(),
             ..current
         })
