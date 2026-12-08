@@ -49,7 +49,7 @@ pub async fn alert_action_retrieve(
         state.get_ref().clone(),
         &request,
         action_id.into_inner(),
-        |state, action_id| core::alert_action::retrieve_alert_action(state, action_id),
+        core::alert_action::retrieve_alert_action,
         &auth::JwtAuth {
             permission: READ_PERMISSION,
         },
@@ -110,7 +110,7 @@ pub async fn alert_action_reorder(
         state.get_ref().clone(),
         &request,
         payload.into_inner(),
-        |state, payload| core::alert_action::reorder_alert_actions(state, payload),
+        core::alert_action::reorder_alert_actions,
         &auth::JwtAuth {
             permission: WRITE_PERMISSION,
         },
