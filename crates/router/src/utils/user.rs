@@ -4,7 +4,7 @@ use api_models::user as user_api;
 #[cfg(feature = "v1")]
 use common_enums::connector_enums;
 use common_enums::UserAuthType;
-use common_types::user::AuthConfig;
+use common_types::user::user_auth::AuthConfig;
 use common_utils::{
     encryption::Encryption,
     errors::CustomResult,

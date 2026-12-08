@@ -3176,7 +3176,7 @@ pub async fn update_auth_config(
         .transpose()?;
     let auth_config = request
         .config
-        .map(|config| common_types::user::AuthConfig::from_request_value(config.expose()))
+        .map(|config| common_types::user::user_auth::AuthConfig::from_request_value(config.expose()))
         .transpose()?;
 
     state
@@ -3243,9 +3243,9 @@ async fn build_auth_config_response(
 }
 
 fn get_public_auth_method_details(
-    auth_method: &common_types::user::AuthMethod,
+    auth_method: &common_types::user::user_auth::AuthMethod,
 ) -> user_api::AuthMethodDetails {
-    use common_types::user::{AuthMethod, AuthMethodV1};
+    use common_types::user::user_auth::{AuthMethod, AuthMethodV1};
 
     let (auth_type, name) = match auth_method {
         AuthMethod::V1(AuthMethodV1::MagicLink(_)) => (UserAuthType::MagicLink, None),

@@ -1,15 +1,21 @@
 use std::{collections::HashSet, sync::LazyLock};
 
 use common_enums::{Owner, UserAuthType};
-use common_types::user::{
-    AuthConfig, AuthConfigV1, AuthMethod, AuthMethodV1, SsoConfig, SsoConfigV1,
+use common_types::user::user_auth::{
+    AuthConfig, AuthConfigV1, AuthMethod, AuthMethodV1, EmailRestriction, MagicLinkConfig,
+    Restriction, RoleRestriction, SsoConfig, SsoConfigV1,
 };
-use diesel_models::UserAuthenticationMethod;
+use diesel_models::{user_role::UserRole, UserAuthenticationMethod};
 use error_stack::{report, ResultExt};
-use hyperswitch_masking::Secret;
+use hyperswitch_masking::{PeekInterface, Secret};
 use router_env::logger;
 
-use crate::core::errors::{UserErrors, UserResult};
+use crate::{
+    core::errors::{UserErrors, UserResult},
+    db::user_role::ListUserRolesByUserIdPayload,
+    routes::SessionState,
+    types::domain::UserFromStorage,
+};
 
 /// Longest `owner_name` the column holds.
 const OWNER_NAME_MAX_LENGTH: usize = 64;
@@ -116,11 +122,19 @@ impl AuthConfigExt for AuthConfig {
     }
 }
 
+#[async_trait::async_trait]
 pub trait AuthMethodExt {
     /// The method's JSON key, e.g. `okta`.
     fn name(&self) -> &'static str;
+
+    async fn is_restricted_for(
+        &self,
+        user: &UserFromStorage,
+        state: &SessionState,
+    ) -> UserResult<bool>;
 }
 
+#[async_trait::async_trait]
 impl AuthMethodExt for AuthMethod {
     fn name(&self) -> &'static str {
         match self {
@@ -128,6 +142,42 @@ impl AuthMethodExt for AuthMethod {
             Self::V1(AuthMethodV1::Okta(_)) => "okta",
             Self::V1(AuthMethodV1::Google(_)) => "google",
         }
+    }
+
+    async fn is_restricted_for(
+        &self,
+        user: &UserFromStorage,
+        state: &SessionState,
+    ) -> UserResult<bool> {
+        let restrictions = match self {
+            AuthMethod::V1(AuthMethodV1::MagicLink(MagicLinkConfig::V1(config))) => {
+                &config.restrictions
+            }
+            AuthMethod::V1(
+                AuthMethodV1::Okta(SsoConfig::V1(config))
+                | AuthMethodV1::Google(SsoConfig::V1(config)),
+            ) => &config.restrictions,
+        };
+
+        let user_roles = state
+            .global_store
+            .list_user_roles_by_user_id(ListUserRolesByUserIdPayload {
+                user_id: user.get_user_id(),
+                tenant_id: &state.tenant.tenant_id,
+                org_id: None,
+                merchant_id: None,
+                profile_id: None,
+                entity_id: None,
+                version: None,
+                status: None,
+                limit: None,
+            })
+            .await
+            .change_context(UserErrors::InternalServerError)?;
+
+        Ok(restrictions
+            .iter()
+            .any(|restriction| restriction.is_restricted(user, &user_roles)))
     }
 }
 
@@ -188,4 +238,43 @@ impl OwnerName {
     pub fn into_inner(self) -> String {
         self.0
     }
+}
+
+pub trait RestrictionExt {
+    fn is_restricted(&self, user: &UserFromStorage, user_roles: &[UserRole]) -> bool;
+}
+
+impl RestrictionExt for Restriction {
+    fn is_restricted(&self, user: &UserFromStorage, user_roles: &[UserRole]) -> bool {
+        match self {
+            Self::Email(restriction) => restriction.is_restricted(user, user_roles),
+            Self::Role(restriction) => restriction.is_restricted(user, user_roles),
+        }
+    }
+}
+
+impl RestrictionExt for EmailRestriction {
+    fn is_restricted(&self, user: &UserFromStorage, _user_roles: &[UserRole]) -> bool {
+        match self {
+            Self::Contains(value) => !email_contains(user, value),
+            Self::NotContains(value) => email_contains(user, value),
+        }
+    }
+}
+
+impl RestrictionExt for RoleRestriction {
+    fn is_restricted(&self, _user: &UserFromStorage, user_roles: &[UserRole]) -> bool {
+        match self {
+            Self::NotHasRole(role_id) => user_roles
+                .iter()
+                .any(|user_role| &user_role.role_id == role_id),
+        }
+    }
+}
+
+fn email_contains(user: &UserFromStorage, value: &str) -> bool {
+    user.get_email()
+        .peek()
+        .to_lowercase()
+        .contains(&value.to_lowercase())
 }
