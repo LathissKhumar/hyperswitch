@@ -6,6 +6,11 @@ use storage::AlertActionConfigData;
 pub use storage::AlertActionStatus;
 use time::PrimitiveDateTime;
 
+#[derive(Clone, Debug, Default)]
+pub struct AlertActionListParams {
+    pub rule_id: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct AlertAction {
     pub id: String,
