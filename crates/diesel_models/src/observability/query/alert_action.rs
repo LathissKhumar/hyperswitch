@@ -1,4 +1,3 @@
-use async_bb8_diesel::{AsyncConnection, AsyncRunQueryDsl};
 use common_utils::errors::ReportSwitchExt;
 use diesel::prelude::*;
 use error_stack::report;
@@ -7,9 +6,9 @@ use crate::{
     errors::DatabaseError,
     observability::{
         alert_action::{AlertAction, AlertActionNew},
-        schema::alert_action::dsl,
+        schema::alert_action::{self, dsl},
     },
-    query::generics,
+    query::generics::{self, db_metrics::DatabaseOperation},
     DatabaseConnectionWithContext, StorageResult,
 };
 
@@ -27,11 +26,11 @@ impl AlertAction {
         conn: &DatabaseConnectionWithContext<'_>,
         id: String,
     ) -> StorageResult<Self> {
-        dsl::alert_action
+        let query = dsl::alert_action
             .filter(dsl::id.eq(id))
             .order(dsl::version.desc())
-            .select(Self::as_select())
-            .first_async(conn.raw_connection())
+            .select(Self::as_select());
+        conn.track_first::<alert_action::table, _, _>(DatabaseOperation::FindOne, query)
             .await
             .map_err(|error| match error {
                 diesel::result::Error::NotFound => report!(DatabaseError::NotFound),
@@ -40,11 +39,11 @@ impl AlertAction {
     }
 
     pub async fn list(conn: &DatabaseConnectionWithContext<'_>) -> StorageResult<Vec<Self>> {
-        dsl::alert_action
+        let query = dsl::alert_action
             .distinct_on(dsl::id)
             .order((dsl::id, dsl::version.desc()))
-            .select(Self::as_select())
-            .load_async(conn.raw_connection())
+            .select(Self::as_select());
+        conn.track_load::<alert_action::table, _, _>(DatabaseOperation::Filter, query)
             .await
             .map_err(|error| report!(error).change_context(DatabaseError::Others))
     }
@@ -53,18 +52,17 @@ impl AlertAction {
         conn: &DatabaseConnectionWithContext<'_>,
         priorities: Vec<(String, i32)>,
     ) -> StorageResult<()> {
-        conn.raw_connection()
-            .transaction_async(move |connection| async move {
-                for (id, priority) in priorities {
-                    diesel::update(dsl::alert_action.filter(dsl::id.eq(id)))
-                        .set(dsl::priority.eq(priority))
-                        .execute_async(&connection)
-                        .await?;
-                }
-                Ok::<(), diesel::result::Error>(())
-            })
-            .await
-            .map_err(|error| report!(error))
-            .switch()
+        conn.transaction_async(move |conn| async move {
+            for (id, priority) in priorities {
+                let query = diesel::update(dsl::alert_action.filter(dsl::id.eq(id)))
+                    .set(dsl::priority.eq(priority));
+                conn.track_execute::<alert_action::table, _>(DatabaseOperation::Update, query)
+                    .await?;
+            }
+            Ok::<(), diesel::result::Error>(())
+        })
+        .await
+        .map_err(|error| report!(error))
+        .switch()
     }
 }
