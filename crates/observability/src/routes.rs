@@ -3,6 +3,7 @@
 
 pub mod alert_action;
 pub mod alert_occurrence;
+pub mod alert_rules;
 pub mod alerts_info;
 pub mod app;
 pub mod blacklist;

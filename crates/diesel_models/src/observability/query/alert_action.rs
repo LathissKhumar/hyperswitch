@@ -1,11 +1,12 @@
-use async_bb8_diesel::AsyncRunQueryDsl;
+use async_bb8_diesel::{AsyncConnection, AsyncRunQueryDsl};
+use common_utils::errors::ReportSwitchExt;
 use diesel::prelude::*;
 use error_stack::report;
 
 use crate::{
     errors::DatabaseError,
     observability::{
-        alert_action::{AlertAction, AlertActionNew, AlertActionStatus},
+        alert_action::{AlertAction, AlertActionNew},
         schema::alert_action::dsl,
     },
     query::generics,
@@ -18,14 +19,6 @@ impl AlertActionNew {
         conn: &DatabaseConnectionWithContext<'_>,
     ) -> StorageResult<AlertAction> {
         generics::generic_insert(conn, self).await
-    }
-
-    pub async fn batch_insert(
-        actions: Vec<Self>,
-        conn: &DatabaseConnectionWithContext<'_>,
-    ) -> StorageResult<()> {
-        generics::generic_insert::<_, _, AlertAction>(conn, actions).await?;
-        Ok(())
     }
 }
 
@@ -46,21 +39,32 @@ impl AlertAction {
             })
     }
 
-    pub async fn list_by_rule_id(
-        conn: &DatabaseConnectionWithContext<'_>,
-        rule_id: String,
-        status: Option<AlertActionStatus>,
-    ) -> StorageResult<Vec<Self>> {
-        let mut actions: Vec<Self> = dsl::alert_action
-            .filter(dsl::rule_id.eq(rule_id))
+    pub async fn list(conn: &DatabaseConnectionWithContext<'_>) -> StorageResult<Vec<Self>> {
+        dsl::alert_action
             .distinct_on(dsl::id)
             .order((dsl::id, dsl::version.desc()))
             .select(Self::as_select())
             .load_async(conn.raw_connection())
             .await
-            .map_err(|error| report!(error).change_context(DatabaseError::Others))?;
-        actions.retain(|action| status.is_none_or(|status| action.status == status));
-        actions.sort_by(|left, right| (left.priority, &left.id).cmp(&(right.priority, &right.id)));
-        Ok(actions)
+            .map_err(|error| report!(error).change_context(DatabaseError::Others))
+    }
+
+    pub async fn update_priorities(
+        conn: &DatabaseConnectionWithContext<'_>,
+        priorities: Vec<(String, i32)>,
+    ) -> StorageResult<()> {
+        conn.raw_connection()
+            .transaction_async(move |connection| async move {
+                for (id, priority) in priorities {
+                    diesel::update(dsl::alert_action.filter(dsl::id.eq(id)))
+                        .set(dsl::priority.eq(priority))
+                        .execute_async(&connection)
+                        .await?;
+                }
+                Ok::<(), diesel::result::Error>(())
+            })
+            .await
+            .map_err(|error| report!(error))
+            .switch()
     }
 }

@@ -4,36 +4,25 @@ use api_models::observability::alert_action as api;
 use common_utils::{date_time, fp_utils::when, generate_time_ordered_id};
 use diesel_models::errors::DatabaseError;
 use error_stack::{report, Report, ResultExt};
-use time::Duration;
 
 use crate::{
-    domain_models::alert_action::{AlertAction, AlertActionConfig, AlertActionStatus, Matcher},
+    domain_models::alert_action::{AlertAction, AlertActionConfig, AlertActionStatus},
     errors::{ObservabilityApiResult, ObservabilityError},
     state::AppState,
 };
 
-const MAX_ACTOR_CHARS: usize = 64;
-const MAX_SILENCE_DESCRIPTION_CHARS: usize = 500;
-const MAX_SILENCE_DAYS: i64 = 7;
-
 pub async fn create_alert_action(
     state: AppState,
-    (rule_id, actor, request): (String, Option<String>, api::AlertActionCreateRequest),
+    actor: Option<String>,
+    request: api::AlertActionCreateRequest,
 ) -> ObservabilityApiResult<api::AlertActionResponse> {
-    let actor = validate_actor(actor)?;
-    validate_rule_id(&state, &rule_id)?;
-    let config = AlertActionConfig::from(request.config);
-    validate_config(&state, &config)?;
+    let actor = actor.ok_or(report!(ObservabilityError::MissingRequiredField {
+        field_name: "X-Actor"
+    }))?;
+    validate_destination(&state, &request.config)?;
     let priority = match request.priority {
-        Some(priority) => {
-            when(priority < 1, || {
-                Err(report!(ObservabilityError::InvalidDataValue {
-                    field_name: "priority"
-                }))
-            })?;
-            priority
-        }
-        None => list_active_alert_actions_by_rule_id(&state, rule_id.clone())
+        Some(priority) => priority,
+        None => list_rule_actions(&state, &request.rule_id)
             .await?
             .last()
             .map_or(1, |action| action.priority.saturating_add(1)),
@@ -43,8 +32,8 @@ pub async fn create_alert_action(
         .insert_alert_action(AlertAction {
             id: generate_time_ordered_id("act"),
             version: 1,
-            rule_id,
-            config,
+            rule_id: request.rule_id,
+            config: request.config,
             status: AlertActionStatus::Active,
             priority,
             created_by: actor,
@@ -52,69 +41,82 @@ pub async fn create_alert_action(
         })
         .await
         .map_err(version_conflict_or_internal)?;
-    Ok(build_alert_action_response(action))
+    Ok(action.into())
 }
 
 pub async fn list_alert_actions(
     state: AppState,
-    (rule_id, query): (String, api::AlertActionListConstraints),
 ) -> ObservabilityApiResult<api::AlertActionListResponse> {
-    validate_rule_id(&state, &rule_id)?;
-    let status = match query.status {
-        api::AlertActionStatusFilter::Active => Some(AlertActionStatus::Active),
-        api::AlertActionStatusFilter::All => None,
-    };
     let actions = state
         .store
-        .list_alert_actions_by_rule_id(rule_id, status)
+        .list_alert_actions()
         .await
         .change_context(ObservabilityError::InternalServerError)
         .attach_printable("Failed to list alert actions")?;
-    Ok(build_alert_action_list_response(actions))
+    Ok(api::AlertActionListResponse {
+        items: actions.into_iter().map(Into::into).collect(),
+    })
 }
 
 pub async fn retrieve_alert_action(
     state: AppState,
-    id: String,
+    action_id: String,
 ) -> ObservabilityApiResult<api::AlertActionResponse> {
-    Ok(build_alert_action_response(
-        find_alert_action_by_id(&state, id).await?,
-    ))
+    Ok(find_alert_action_by_id(&state, action_id).await?.into())
 }
 
 pub async fn update_alert_action(
     state: AppState,
-    (id, actor, request): (String, Option<String>, api::AlertActionUpdateRequest),
+    actor: Option<String>,
+    action_id: String,
+    request: api::AlertActionUpdateRequest,
 ) -> ObservabilityApiResult<api::AlertActionResponse> {
-    let actor = validate_actor(actor)?;
-    let current = find_current_alert_action(&state, id, request.version).await?;
-    let config = AlertActionConfig::from(request.config);
-    validate_config(&state, &config)?;
-    validate_same_kind(&current.config, &config)?;
+    let actor = actor.ok_or(report!(ObservabilityError::MissingRequiredField {
+        field_name: "X-Actor"
+    }))?;
+    let current = find_alert_action_by_id(&state, action_id).await?;
+    validate_destination(&state, &request.config)?;
+    let same_kind = match (&current.config, &request.config) {
+        (AlertActionConfig::Notification(current), AlertActionConfig::Notification(config)) => {
+            current.destination == config.destination
+        }
+        (AlertActionConfig::Silence(_), AlertActionConfig::Silence(_))
+        | (AlertActionConfig::Grouping(_), AlertActionConfig::Grouping(_)) => true,
+        _ => false,
+    };
+    when(!same_kind, || {
+        Err(report!(ObservabilityError::InvalidDataValue {
+            field_name: "type"
+        }))
+    })?;
     let action = state
         .store
         .insert_alert_action(AlertAction {
-            version: current.version.saturating_add(1),
-            config,
+            version: request.version.saturating_add(1),
+            config: request.config,
             created_by: actor,
             created_at: date_time::now(),
             ..current
         })
         .await
         .map_err(version_conflict_or_internal)?;
-    Ok(build_alert_action_response(action))
+    Ok(action.into())
 }
 
 pub async fn deactivate_alert_action(
     state: AppState,
-    (id, actor, request): (String, Option<String>, api::AlertActionDeactivateRequest),
+    actor: Option<String>,
+    action_id: String,
+    request: api::AlertActionDeactivateRequest,
 ) -> ObservabilityApiResult<api::AlertActionResponse> {
-    let actor = validate_actor(actor)?;
-    let current = find_current_alert_action(&state, id, request.version).await?;
+    let actor = actor.ok_or(report!(ObservabilityError::MissingRequiredField {
+        field_name: "X-Actor"
+    }))?;
+    let current = find_alert_action_by_id(&state, action_id).await?;
     let action = state
         .store
         .insert_alert_action(AlertAction {
-            version: current.version.saturating_add(1),
+            version: request.version.saturating_add(1),
             status: AlertActionStatus::Inactive,
             created_by: actor,
             created_at: date_time::now(),
@@ -122,17 +124,15 @@ pub async fn deactivate_alert_action(
         })
         .await
         .map_err(version_conflict_or_internal)?;
-    Ok(build_alert_action_response(action))
+    Ok(action.into())
 }
 
-pub async fn update_alert_action_order(
+pub async fn reorder_alert_actions(
     state: AppState,
-    (rule_id, actor, request): (String, Option<String>, api::AlertActionOrderRequest),
+    request: api::AlertActionReorderRequest,
 ) -> ObservabilityApiResult<api::AlertActionListResponse> {
-    let actor = validate_actor(actor)?;
-    validate_rule_id(&state, &rule_id)?;
+    let active = list_rule_actions(&state, &request.rule_id).await?;
     let requested: BTreeSet<&String> = request.action_ids.iter().collect();
-    let active = list_active_alert_actions_by_rule_id(&state, rule_id.clone()).await?;
     when(
         requested.len() != request.action_ids.len()
             || requested
@@ -146,32 +146,24 @@ pub async fn update_alert_action_order(
             }))
         },
     )?;
-    let now = date_time::now();
-    let moved = (1..)
-        .zip(&request.action_ids)
-        .filter_map(|(priority, id)| {
-            active
-                .iter()
-                .find(|action| &action.id == id && action.priority != priority)
-                .map(|action| AlertAction {
-                    version: action.version.saturating_add(1),
-                    priority,
-                    created_by: actor.clone(),
-                    created_at: now,
-                    ..action.clone()
-                })
-        })
-        .collect::<Vec<_>>();
-    if !moved.is_empty() {
-        state
-            .store
-            .insert_alert_actions(moved)
-            .await
-            .map_err(version_conflict_or_internal)?;
-    }
-    Ok(build_alert_action_list_response(
-        list_active_alert_actions_by_rule_id(&state, rule_id).await?,
-    ))
+    state
+        .store
+        .update_alert_action_priorities(
+            (1..)
+                .zip(request.action_ids)
+                .map(|(priority, id)| (id, priority))
+                .collect(),
+        )
+        .await
+        .change_context(ObservabilityError::InternalServerError)
+        .attach_printable("Failed to update alert action priorities")?;
+    Ok(api::AlertActionListResponse {
+        items: list_rule_actions(&state, &request.rule_id)
+            .await?
+            .into_iter()
+            .map(Into::into)
+            .collect(),
+    })
 }
 
 async fn find_alert_action_by_id(
@@ -192,19 +184,21 @@ async fn find_alert_action_by_id(
         })
 }
 
-async fn find_current_alert_action(
+async fn list_rule_actions(
     state: &AppState,
-    id: String,
-    version: i32,
-) -> ObservabilityApiResult<AlertAction> {
-    let action = find_alert_action_by_id(state, id).await?;
-    when(action.status != AlertActionStatus::Active, || {
-        Err(report!(ObservabilityError::AlertActionNotActive))
-    })?;
-    when(action.version != version, || {
-        Err(report!(ObservabilityError::AlertActionVersionConflict))
-    })?;
-    Ok(action)
+    rule_id: &str,
+) -> ObservabilityApiResult<Vec<AlertAction>> {
+    let mut actions: Vec<AlertAction> = state
+        .store
+        .list_alert_actions()
+        .await
+        .change_context(ObservabilityError::InternalServerError)
+        .attach_printable("Failed to list alert actions")?
+        .into_iter()
+        .filter(|action| action.rule_id == rule_id && action.status == AlertActionStatus::Active)
+        .collect();
+    actions.sort_by_key(|action| action.priority);
+    Ok(actions)
 }
 
 fn version_conflict_or_internal(error: Report<DatabaseError>) -> Report<ObservabilityError> {
@@ -216,168 +210,17 @@ fn version_conflict_or_internal(error: Report<DatabaseError>) -> Report<Observab
     })
 }
 
-fn validate_same_kind(
-    current: &AlertActionConfig,
+fn validate_destination(
+    state: &AppState,
     config: &AlertActionConfig,
 ) -> ObservabilityApiResult<()> {
-    let same = match (current, config) {
-        (AlertActionConfig::Notification(current), AlertActionConfig::Notification(config)) => {
-            current.destination == config.destination
-        }
-        (AlertActionConfig::Silence(_), AlertActionConfig::Silence(_))
-        | (AlertActionConfig::Grouping(_), AlertActionConfig::Grouping(_)) => true,
-        _ => false,
-    };
-    when(!same, || {
-        Err(report!(ObservabilityError::InvalidDataValue {
-            field_name: "config"
-        }))
-    })
-}
-
-async fn list_active_alert_actions_by_rule_id(
-    state: &AppState,
-    rule_id: String,
-) -> ObservabilityApiResult<Vec<AlertAction>> {
-    state
-        .store
-        .list_alert_actions_by_rule_id(rule_id, Some(AlertActionStatus::Active))
-        .await
-        .change_context(ObservabilityError::InternalServerError)
-        .attach_printable("Failed to list alert actions")
-}
-
-fn validate_actor(actor: Option<String>) -> ObservabilityApiResult<String> {
-    let actor = actor
-        .map(|actor| actor.trim().to_owned())
-        .filter(|actor| !actor.is_empty())
-        .ok_or(ObservabilityError::MissingRequiredField {
-            field_name: "X-Actor",
-        })?;
-    when(actor.chars().count() > MAX_ACTOR_CHARS, || {
-        Err(report!(ObservabilityError::InvalidDataValue {
-            field_name: "X-Actor"
-        }))
-    })?;
-    Ok(actor)
-}
-
-fn validate_rule_id(state: &AppState, rule_id: &str) -> ObservabilityApiResult<()> {
     when(
-        !state
-            .conf
-            .alert
-            .get_inner()
-            .rules
-            .iter()
-            .any(|rule| rule.id == rule_id),
+        matches!(config, AlertActionConfig::Notification(notification)
+            if !state.conf.chat.get_inner().destinations.contains_key(&notification.destination)),
         || {
             Err(report!(ObservabilityError::InvalidDataValue {
-                field_name: "rule_id"
+                field_name: "destination"
             }))
         },
     )
-}
-
-fn validate_config(state: &AppState, config: &AlertActionConfig) -> ObservabilityApiResult<()> {
-    match config {
-        AlertActionConfig::Notification(notification) => {
-            when(
-                !state
-                    .conf
-                    .chat
-                    .get_inner()
-                    .destinations
-                    .contains_key(&notification.destination),
-                || {
-                    Err(report!(ObservabilityError::InvalidDataValue {
-                        field_name: "config.destination"
-                    }))
-                },
-            )?;
-            when(notification.severities.is_empty(), || {
-                Err(report!(ObservabilityError::InvalidDataValue {
-                    field_name: "config.severities"
-                }))
-            })?;
-        }
-        AlertActionConfig::Silence(silence) => {
-            when(silence.matchers.is_empty(), || {
-                Err(report!(ObservabilityError::InvalidDataValue {
-                    field_name: "config.matchers"
-                }))
-            })?;
-            validate_matchers(&silence.matchers)?;
-            let description = silence.description.trim();
-            when(
-                description.is_empty()
-                    || description.chars().count() > MAX_SILENCE_DESCRIPTION_CHARS,
-                || {
-                    Err(report!(ObservabilityError::InvalidDataValue {
-                        field_name: "config.description"
-                    }))
-                },
-            )?;
-            when(silence.starts_at >= silence.ends_at, || {
-                Err(report!(ObservabilityError::InvalidDataValue {
-                    field_name: "config.starts_at"
-                }))
-            })?;
-            when(
-                silence.ends_at - silence.starts_at > Duration::days(MAX_SILENCE_DAYS),
-                || {
-                    Err(report!(ObservabilityError::InvalidDataValue {
-                        field_name: "config.ends_at"
-                    }))
-                },
-            )?;
-        }
-        AlertActionConfig::Grouping(grouping) => {
-            validate_matchers(&grouping.matchers)?;
-            when(grouping.group_by.is_empty(), || {
-                Err(report!(ObservabilityError::InvalidDataValue {
-                    field_name: "config.group_by"
-                }))
-            })?;
-        }
-    }
-    Ok(())
-}
-
-fn validate_matchers(matchers: &[Matcher]) -> ObservabilityApiResult<()> {
-    when(
-        matchers
-            .iter()
-            .any(|matcher| matcher.value.trim().is_empty()),
-        || {
-            Err(report!(ObservabilityError::InvalidDataValue {
-                field_name: "config.matchers"
-            }))
-        },
-    )
-}
-
-fn build_alert_action_list_response(actions: Vec<AlertAction>) -> api::AlertActionListResponse {
-    api::AlertActionListResponse {
-        items: actions
-            .into_iter()
-            .map(build_alert_action_response)
-            .collect(),
-    }
-}
-
-fn build_alert_action_response(action: AlertAction) -> api::AlertActionResponse {
-    api::AlertActionResponse {
-        id: action.id,
-        version: action.version,
-        rule_id: action.rule_id,
-        config: api::AlertActionConfig::from(action.config),
-        status: match action.status {
-            AlertActionStatus::Active => api::AlertActionStatus::Active,
-            AlertActionStatus::Inactive => api::AlertActionStatus::Inactive,
-        },
-        priority: action.priority,
-        created_by: action.created_by,
-        created_at: action.created_at,
-    }
 }
