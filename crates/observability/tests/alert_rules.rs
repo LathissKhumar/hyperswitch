@@ -1244,4 +1244,13 @@ impl observability::db::alert_action::AlertActionInterface for MemoryStore {
     ) -> StorageResult<Option<observability::domain_models::alert_action::AlertActionData>> {
         Err(report!(DatabaseError::Others))
     }
+
+    async fn find_previous_alert_occurrence_id_by_rule_id_labels_optional(
+        &self,
+        _rule_id: String,
+        _occurrence_id: String,
+        _labels: Vec<(String, String)>,
+    ) -> StorageResult<Option<String>> {
+        Err(report!(DatabaseError::Others))
+    }
 }
