@@ -11,6 +11,7 @@ pub enum AlertActionStatus {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct AlertActionCreateRequest {
+    pub rule_id: String,
     #[serde(flatten)]
     pub config: AlertActionConfig,
     pub priority: Option<i32>,
@@ -31,7 +32,8 @@ pub struct AlertActionDeactivateRequest {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct AlertActionOrderRequest {
+pub struct AlertActionReorderRequest {
+    pub rule_id: String,
     pub action_ids: Vec<String>,
 }
 

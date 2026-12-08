@@ -48,3 +48,25 @@ impl From<storage::AlertAction> for AlertAction {
         }
     }
 }
+
+impl From<AlertAction> for api_models::observability::alert_action::AlertActionResponse {
+    fn from(action: AlertAction) -> Self {
+        Self {
+            id: action.id,
+            version: action.version,
+            rule_id: action.rule_id,
+            config: action.config,
+            status: match action.status {
+                AlertActionStatus::Active => {
+                    api_models::observability::alert_action::AlertActionStatus::Active
+                }
+                AlertActionStatus::Inactive => {
+                    api_models::observability::alert_action::AlertActionStatus::Inactive
+                }
+            },
+            priority: action.priority,
+            created_by: action.created_by,
+            created_at: action.created_at,
+        }
+    }
+}

@@ -105,9 +105,6 @@ pub enum ObservabilityError {
     #[error("Alert action not found")]
     AlertActionNotFound,
 
-    #[error("Alert action is not active")]
-    AlertActionNotActive,
-
     #[error("Alert action was changed by someone else")]
     AlertActionVersionConflict,
 
@@ -183,9 +180,6 @@ impl ErrorSwitch<ApiErrorResponse> for ObservabilityError {
             }
             Self::AlertActionNotFound => {
                 ApiErrorResponse::NotFound(ApiError::new("IR", 2, "Alert action not found"))
-            }
-            Self::AlertActionNotActive => {
-                ApiErrorResponse::BadRequest(ApiError::new("IR", 4, "Alert action is not active"))
             }
             Self::AlertActionVersionConflict => ApiErrorResponse::BadRequest(ApiError::new(
                 "IR",
