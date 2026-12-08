@@ -2,8 +2,8 @@ use std::{collections::HashSet, sync::LazyLock};
 
 use common_enums::{Owner, UserAuthType};
 use common_types::user::user_auth::{
-    AuthConfig, AuthConfigV1, AuthMethod, AuthMethodV1, EmailRestriction, MagicLinkConfig,
-    Restriction, RoleRestriction, SsoConfig, SsoConfigV1,
+    AuthConfig, AuthConfigV1, AuthMethod, AuthMethodV1, AuthType, EmailRestriction,
+    MagicLinkConfig, Restriction, RoleRestriction, SsoConfig, SsoConfigV1,
 };
 use diesel_models::{user_role::UserRole, UserAuthenticationMethod};
 use error_stack::{report, ResultExt};
@@ -240,6 +240,19 @@ impl OwnerName {
     }
 }
 
+pub trait AuthTypeExt {
+    fn is_sso(self) -> bool;
+}
+
+impl AuthTypeExt for AuthType {
+    fn is_sso(self) -> bool {
+        match self {
+            Self::MagicLink => false,
+            Self::Okta | Self::Google => true,
+        }
+    }
+}
+
 pub trait RestrictionExt {
     fn is_restricted(&self, user: &UserFromStorage, user_roles: &[UserRole]) -> bool;
 }
@@ -277,4 +290,10 @@ fn email_contains(user: &UserFromStorage, value: &str) -> bool {
         .peek()
         .to_lowercase()
         .contains(&value.to_lowercase())
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct SsoStateV2 {
+    pub id: String,
+    pub sso_type: AuthType,
 }

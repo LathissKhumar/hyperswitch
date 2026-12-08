@@ -21,7 +21,10 @@ use router_env::{env, instrument, logger, tracing::Instrument};
 
 use crate::{
     consts::user::{REDIS_SSO_PREFIX, REDIS_SSO_TTL},
-    core::errors::{StorageError, UserErrors, UserResult},
+    core::{
+        configs::dimension_state,
+        errors::{StorageError, UserErrors, UserResult},
+    },
     routes::SessionState,
     services::{
         authentication::{blacklist, AuthToken, UserFromToken},
@@ -329,6 +332,17 @@ pub async fn decrypt_auth_config(
     .attach_printable("Failed to decrypt auth config")?
     .map(|config| AuthConfig::from_stored_value(config.into_inner().expose()))
     .transpose()
+}
+
+pub async fn is_auth_v2_enabled(state: &SessionState) -> bool {
+    let dimensions: dimension_state::DimensionsGlobal = dimension_state::Dimensions::new();
+    dimensions
+        .get_user_auth_v2_enabled(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            None,
+        )
+        .await
 }
 
 pub async fn set_sso_id_in_redis(

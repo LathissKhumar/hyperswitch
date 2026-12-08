@@ -36,6 +36,18 @@ pub enum AuthMethodV1 {
     Google(SsoConfig),
 }
 
+/// Type of an authentication method
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthType {
+    /// Magic link authentication
+    MagicLink,
+    /// Okta SSO authentication
+    Okta,
+    /// Google SSO authentication
+    Google,
+}
+
 /// Versioned SSO config
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(tag = "sso_config_version", rename_all = "snake_case")]
@@ -67,8 +79,14 @@ pub enum MagicLinkConfig {
     V1(MagicLinkConfigV1),
 }
 
+impl Default for MagicLinkConfig {
+    fn default() -> Self {
+        Self::V1(MagicLinkConfigV1::default())
+    }
+}
+
 /// Version 1 of the magic link config
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct MagicLinkConfigV1 {
     /// The restrictions applied to this authentication method
     pub restrictions: Vec<Restriction>,
