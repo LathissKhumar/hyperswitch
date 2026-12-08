@@ -4,7 +4,6 @@ use api_models::observability::alert_action as api;
 use common_utils::{date_time, fp_utils::when, generate_time_ordered_id};
 use diesel_models::errors::DatabaseError;
 use error_stack::{report, Report, ResultExt};
-use futures::future::try_join_all;
 use time::Duration;
 
 use crate::{
@@ -125,7 +124,7 @@ pub async fn update_alert_action_order(
     state: AppState,
     (rule_id, actor, request): (String, Option<String>, api::AlertActionOrderRequest),
 ) -> ObservabilityApiResult<api::AlertActionListResponse> {
-    let actor = validate_actor(actor)?;
+    validate_actor(actor)?;
     validate_rule_id(&state, &rule_id)?;
     let requested: BTreeSet<&String> = request.action_ids.iter().collect();
     let active = list_active_alert_actions_by_rule_id(&state, rule_id.clone()).await?;
@@ -142,29 +141,17 @@ pub async fn update_alert_action_order(
             }))
         },
     )?;
-    let now = date_time::now();
-    let moved = (1..)
-        .zip(&request.action_ids)
-        .filter_map(|(priority, id)| {
-            active
-                .iter()
-                .find(|action| &action.id == id && action.priority != priority)
-                .map(|action| AlertAction {
-                    version: action.version.saturating_add(1),
-                    priority,
-                    created_by: actor.clone(),
-                    created_at: now,
-                    ..action.clone()
-                })
-        })
-        .collect::<Vec<_>>();
-    try_join_all(
-        moved
-            .into_iter()
-            .map(|action| state.store.insert_alert_action(action)),
-    )
-    .await
-    .map_err(version_conflict_or_internal)?;
+    state
+        .store
+        .update_alert_action_priorities(
+            (1..)
+                .zip(request.action_ids)
+                .map(|(priority, id)| (id, priority))
+                .collect(),
+        )
+        .await
+        .change_context(ObservabilityError::InternalServerError)
+        .attach_printable("Failed to update alert action priorities")?;
     Ok(build_alert_action_list_response(
         list_active_alert_actions_by_rule_id(&state, rule_id).await?,
     ))
