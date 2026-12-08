@@ -159,18 +159,7 @@ macro_rules! impl_unused_interfaces {
                 Err(report!(DatabaseError::Others))
             }
 
-            async fn list_alert_actions_by_rule_id(
-                &self,
-                _rule_id: String,
-                _status: Option<alert_action::AlertActionStatus>,
-            ) -> StorageResult<Vec<alert_action::AlertAction>> {
-                Err(report!(DatabaseError::Others))
-            }
-
-            async fn insert_alert_actions(
-                &self,
-                _actions: Vec<alert_action::AlertAction>,
-            ) -> StorageResult<()> {
+            async fn list_alert_actions(&self) -> StorageResult<Vec<alert_action::AlertAction>> {
                 Err(report!(DatabaseError::Others))
             }
         }
