@@ -330,6 +330,10 @@ impl From<Flow> for ApiIdentifier {
             | Flow::CreateUserAuthenticationMethod
             | Flow::UpdateUserAuthenticationMethod
             | Flow::ListUserAuthenticationMethods
+            | Flow::GetAuthConfigByOwnerName
+            | Flow::GetAuthConfig
+            | Flow::UpdateAuthConfig
+            | Flow::DeleteAuthConfig
             | Flow::UserTransferKey
             | Flow::GetSsoAuthUrl
             | Flow::SignInWithSso

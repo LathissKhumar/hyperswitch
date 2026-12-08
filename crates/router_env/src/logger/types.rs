@@ -617,6 +617,14 @@ pub enum Flow {
     UpdateUserAuthenticationMethod,
     /// List user authentication methods
     ListUserAuthenticationMethods,
+    /// Get an owner's auth config by workspace name
+    GetAuthConfigByOwnerName,
+    /// Get an auth config by id
+    GetAuthConfig,
+    /// Update an auth config by id
+    UpdateAuthConfig,
+    /// Delete an auth config by id
+    DeleteAuthConfig,
     /// Get sso auth url
     GetSsoAuthUrl,
     /// Signin with SSO

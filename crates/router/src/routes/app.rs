@@ -3140,6 +3140,16 @@ impl User {
                 .service(web::resource("/url").route(web::get().to(user::get_sso_auth_url)))
                 .service(
                     web::resource("/select").route(web::post().to(user::terminate_auth_select)),
+                )
+                .service(
+                    web::resource("/config/name/{owner_name}")
+                        .route(web::get().to(user::get_auth_config_by_owner_name)),
+                )
+                .service(
+                    web::resource("/config/{id}")
+                        .route(web::get().to(user::get_auth_config))
+                        .route(web::put().to(user::update_auth_config))
+                        .route(web::delete().to(user::delete_auth_config)),
                 ),
         );
 
