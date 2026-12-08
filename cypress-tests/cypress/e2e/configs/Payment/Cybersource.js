@@ -287,6 +287,8 @@ export const connectorDetails = {
         payment_channel: "telephone_order",
         customer_acceptance: null,
         setup_future_usage: "on_session",
+        // AVS result depends on the billing country, so pin the billing to keep
+        // payment_checks deterministic across the specs reusing this entry.
         billing: billing_with_newline,
       },
       Response: {
