@@ -123,14 +123,18 @@ pub async fn notify(
                 async move {
                     let runs = evaluate_rule(&state, rule, now).await;
                     let occurrences = build_alert_occurrences(rule, &runs, now);
-                    let actions = state
+                    let mut actions: Vec<_> = state
                         .store
-                        .list_alert_actions_by_rule_id(rule.id.clone(), None)
+                        .list_alert_actions()
                         .await
                         .unwrap_or_else(|error| {
                             logger::error!(tag = "alert_action_failed", rule_id = %rule.id, error = ?error, "Failed to load alert actions");
                             Vec::new()
-                        });
+                        })
+                        .into_iter()
+                        .filter(|action| action.rule_id == rule.id)
+                        .collect();
+                    actions.sort_by_key(|action| action.priority);
                     let notified_by_actions = actions.iter().any(|action| {
                         action.status == AlertActionStatus::Active
                             && matches!(action.config, AlertActionConfig::Notification(_))
