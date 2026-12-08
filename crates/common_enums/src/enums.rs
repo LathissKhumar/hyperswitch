@@ -12855,7 +12855,7 @@ pub enum PayshapProxyType {
 )]
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
-#[router_derive::diesel_enum(storage_type = "text")]
+#[cfg_attr(feature = "diesel", router_derive::diesel_enum(storage_type = "text"))]
 pub enum AlertActionStatus {
     Active,
     Inactive,
