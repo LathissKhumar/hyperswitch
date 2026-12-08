@@ -6,7 +6,7 @@ use error_stack::report;
 use crate::{
     errors::DatabaseError,
     observability::{
-        alert_action::{AlertAction, AlertActionNew, AlertActionStatus},
+        alert_action::{AlertAction, AlertActionNew},
         schema::alert_action::dsl,
     },
     query::generics,
