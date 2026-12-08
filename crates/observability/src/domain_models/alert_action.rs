@@ -54,6 +54,18 @@ impl From<storage::AlertAction> for AlertAction {
     }
 }
 
+impl From<api_models::observability::alert_action::AlertActionListConstraints>
+    for AlertActionListParams
+{
+    fn from(
+        constraints: api_models::observability::alert_action::AlertActionListConstraints,
+    ) -> Self {
+        Self {
+            rule_id: constraints.rule_id,
+        }
+    }
+}
+
 impl From<AlertAction> for api_models::observability::alert_action::AlertActionResponse {
     fn from(action: AlertAction) -> Self {
         Self {

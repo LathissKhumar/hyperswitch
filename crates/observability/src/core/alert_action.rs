@@ -5,7 +5,7 @@ use common_utils::{date_time, fp_utils::when, generate_time_ordered_id};
 use error_stack::{report, ResultExt};
 
 use crate::{
-    domain_models::alert_action::{AlertAction, AlertActionStatus},
+    domain_models::alert_action::{AlertAction, AlertActionListParams, AlertActionStatus},
     errors::{ObservabilityApiResult, ObservabilityError, StorageErrorExt},
     state::AppState,
 };
@@ -41,10 +41,11 @@ pub async fn create_alert_action(
 
 pub async fn list_alert_actions(
     state: AppState,
+    constraints: api::AlertActionListConstraints,
 ) -> ObservabilityApiResult<api::AlertActionListResponse> {
     let actions = state
         .store
-        .list_alert_actions()
+        .list_alert_actions(constraints.into())
         .await
         .change_context(ObservabilityError::InternalServerError)
         .attach_printable("Failed to list alert actions")?;
@@ -165,12 +166,14 @@ async fn list_rule_actions(
 ) -> ObservabilityApiResult<Vec<AlertAction>> {
     let mut actions: Vec<AlertAction> = state
         .store
-        .list_alert_actions()
+        .list_alert_actions(AlertActionListParams {
+            rule_id: Some(rule_id.to_owned()),
+        })
         .await
         .change_context(ObservabilityError::InternalServerError)
         .attach_printable("Failed to list alert actions")?
         .into_iter()
-        .filter(|action| action.rule_id == rule_id && action.status == AlertActionStatus::Active)
+        .filter(|action| action.status == AlertActionStatus::Active)
         .collect();
     actions.sort_by_key(|action| action.priority);
     Ok(actions)
