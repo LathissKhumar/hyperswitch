@@ -84,10 +84,7 @@ impl AlertOccurrence {
 
         let query = query.limit(i64::from(limit) + 1).select(Self::as_select());
         let mut occurrences = conn
-            .track_load::<<Self as HasTable>::Table, _, _>(
-                generics::db_metrics::DatabaseOperation::Filter,
-                query,
-            )
+            .track_load::<<Self as HasTable>::Table, _, _>(DatabaseOperation::Filter, query)
             .await
             .map_err(|error| report!(error).change_context(DatabaseError::Others))?;
 
